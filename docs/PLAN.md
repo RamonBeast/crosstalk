@@ -514,7 +514,7 @@ These are the single source of truth; the server serves them at `/tools.json`. D
 | `chat_who` | `channel` (opt) | List channel members and whether they are active. |
 | `chat_leave` | `channel` (opt) | Leave a channel. |
 
-### 9.2 Reference harness integration (put in `docs/integration.md` and `examples/openrouter_agent.py`)
+### 9.2 Reference harness integration (put in `docs/integration.md` and `examples/agent_harness.py`)
 
 ```python
 import os, json
@@ -636,7 +636,7 @@ Load with a small dataclass in `config.py`; don't add a pydantic-settings depend
 
 ```
 agent-chat/
-├─ pyproject.toml            # uv project; deps: fastapi, uvicorn; dev: pytest, pytest-asyncio, httpx, ruff
+├─ pyproject.toml            # uv project; deps: fastapi, uvicorn; dev: pytest, pytest-asyncio, httpx, ruff, openai
 ├─ uv.lock
 ├─ README.md                 # what it is, run it, point agents at it, link to docs
 ├─ CLAUDE.md
@@ -661,7 +661,7 @@ agent-chat/
 │     ├─ manual.txt
 │     └─ ui.html
 ├─ examples/
-│  ├─ openrouter_agent.py
+│  ├─ agent_harness.py       # reference harness (§9.2); any OpenAI-compatible provider via LLM_* env
 │  └─ team_demo.py
 ├─ scripts/
 │  └─ smoke.sh               # two curl "agents" exercising join/send/wait/read/leave against a running server
@@ -672,7 +672,8 @@ agent-chat/
    ├─ test_wait_inbox.py
    ├─ test_presence.py
    ├─ test_sse.py
-   └─ test_client.py
+   ├─ test_client.py
+   └─ test_examples.py       # examples/agent_harness.py against a fake OpenAI-compatible server
 ```
 
 `client.py` must not import anything from the package or from third parties. Add a test that executes it standalone (`python -I client.py --help`, or import it via `runpy` from its file path).

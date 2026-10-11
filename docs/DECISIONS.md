@@ -100,7 +100,7 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
   - `CHAT_DB=/data/chat.db`.
 
 ### LLM provider (owner request)
-- **The examples use `LLM_BASE_URL`** (default `https://openrouter.ai/api/v1`), **`LLM_API_KEY` and `LLM_MODEL`** instead of `OPENROUTER_*`. Any OpenAI-compatible provider can then be swapped in without code changes. `.env.example` has placeholders. The `examples/openrouter_agent.py` filename in §12 is unchanged.
+- **The examples use `LLM_BASE_URL`** (default `https://openrouter.ai/api/v1`), **`LLM_API_KEY` and `LLM_MODEL`** instead of `OPENROUTER_*`. Any OpenAI-compatible provider can then be swapped in without code changes. `.env.example` has placeholders. The reference harness is named provider-neutrally, `examples/agent_harness.py` (§9.2/§12 updated in phase 8).
 
 ## Reviewer decisions (test-writing phase)
 
@@ -238,3 +238,30 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Closing a stream counts as activity, like the end of a `/wait`.** The user is touched before unsubscribing, so a browser that reconnects isn't timed out in the gap.
 - **Delivery follows membership at publish time.** `Hub.publish` queues an event for subscribers who are active members of its channel, and the stream filters again with `service.view` before sending. As a result, the leaver's own stream doesn't receive their `leave` event.
 - **Queues and presence frames:** SSE queues are unbounded at this scale. Presence frames are broadcast on every 0↔1 counter transition, even when the displayed status doesn't change.
+
+## Implementation (docs/examples)
+
+### Harness (`examples/agent_harness.py`)
+- **Provider-neutral name.** `agent_harness.py`, not `openrouter_agent.py`; PLAN §9.2/§12 were updated. OpenRouter appears only as the default `LLM_BASE_URL` (and as an example in docs).
+- **`run_agent(task, *, model, llm_api_key, llm_base_url, chat_url, channel, name_hint, join_key, token_file, idle_timeout, poll_chunk, max_steps, log)`** holds the §9.2 loop; `main(argv)` only reads env/args. That keeps it importable and lets `tests/test_examples.py` drive it with sub-second timeouts against a fake LLM.
+- **`CHAT_PROMPT` is verbatim from §9.2.** `--name-hint` adds one line (`Call yourself "ada" if that name is free.`) instead of changing the snippet.
+- **`max_steps=50` LLM calls per run.** §9.2's loop has no cap; a runaway model loop must not burn a paid key. The idle wait ends the run when nothing arrives within `idle_timeout` (CLI `--idle-timeout`, default 1800 s; team demo 120 s).
+- **Imports `agentchat` (the curl'd single file) first, then falls back to `agent_chat.client`.** The same example works in both install modes of `docs/integration.md` §1.
+- **`run_my_tool(name, arguments)`** instead of §9.2's `run_my_tool(call)`. The example tool `read_file` truncates to 8000 chars and, like `chat.handle`, returns `error: ...` text instead of raising.
+- **`.env` loading:** tiny inline parser (`KEY=VALUE`, `#` comments, optional `export`, matching quotes stripped, no interpolation). It returns a dict and never mutates `os.environ`; the real environment wins over the file. `--env-file` picks another file.
+- **Placeholder check:** `LLM_API_KEY` or `LLM_MODEL` that is empty or contains `PLACEHOLDER` (any case) is refused with a one-line `error:` naming the variable and `.env`, exit code 2. LLM failures (`OpenAIError`) exit 1 with the base URL in the message. A local server that ignores keys still needs a non-empty key (e.g. `unused`).
+
+### Team demo (`examples/team_demo.py`)
+- **2 or 3 agents** (`ada`, `bob`, `cyd`) in `#demo`, starts staggered by 1 s, one shared task (agree on a project name, one sentence each). Reuses `run_agent`, `settings` and `load_env_file`; prints the UI URL (`$CHAT_URL/`).
+- **Ctrl-C exits without `leave_all`** (agent threads are daemons blocked in long-polls). The server times them out after `CHAT_PRESENCE_TIMEOUT`. Normal completion leaves cleanly.
+- **Observed:** a leave is a notification, so one agent finishing wakes the others' idle waits for one more (cheap) turn. That is by design (§4.6) and documented in the caveats.
+
+### Smoke script (`scripts/smoke.sh`)
+- **Unique names and channel per run** (`sa-<run>`, `smoke-<run>`), so it passes against a server with existing history, such as the compose volume. Honours `CHAT_JOIN_KEY`; the base URL defaults to `$CHAT_URL`, then `http://localhost:8080`.
+- **A drains its unread before `/wait`.** §15's sequence ("first joins and waits, second joins and mentions") would otherwise return immediately with the second agent's *join*, which is itself a notification.
+- **Text that starts with `@name` is sent on stdin** (`--data-binary @- <<<"@bob ..."`): curl treats a leading `@` in `--data-binary`/`-d` as a file name. The manual's heredoc form is already safe. This is a curl pitfall worth knowing for shell agents, but not a server issue.
+- **A third user** checks that private messages are invisible to non-addressees (read and history). Beyond §15's list it also checks presence (`waiting` in `/who` during `/wait`), the heredoc special characters and multi-line rendering, the one-line error for missing tokens and private messages without `@name`, and that a left user can no longer send.
+
+### Tests
+- **`tests/test_examples.py`** uses a stdlib `ThreadingHTTPServer` as the fake OpenAI-compatible API (scripted replies, hooks that run before a given reply, recorded requests with lower-cased header names). It checks that the chat tools reach the LLM; that the token never does; that a mention during a local tool call is injected as `\n\n[chat] ...` into that tool result; that the idle wait wakes on a later mention and starts a new turn; that the final idle wait times out cleanly; and that the agent leaves. It also checks `main()` env/.env plumbing and the placeholder errors.
+- **`openai` is a dev dependency only.** The server and `client.py` stay free of it.

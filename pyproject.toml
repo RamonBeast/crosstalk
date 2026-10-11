@@ -18,6 +18,7 @@ dev = [
     "pytest-asyncio",
     "httpx",
     "ruff",
+    "openai>=3.28.0",
 ]
 
 [build-system]
