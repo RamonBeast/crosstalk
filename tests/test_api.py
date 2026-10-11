@@ -1156,6 +1156,7 @@ def test_history_text_is_oldest_first(clocked):
     ta, tb = room(clocked, "build", "alice", "bob")
     say(clocked, ta, "first")
     say(clocked, ta, "second")
+    get(clocked, "/read", tb)
     ls = lines(get(clocked, "/history", tb, params={"limit": 2}))
     assert ls == ["#build 14:00 alice: first", "#build 14:00 alice: second"]
 

@@ -1,15 +1,18 @@
 """SQLite connection and schema (PLAN.md §3 "DB access", §5).
 
 One connection, opened at startup with check_same_thread=False and used only from the event-loop
-thread. Query helpers are left to the service implementation.
+thread. Domain queries live in the service; this module holds the schema and timestamp helpers.
 
-Timestamps are stored as ISO-8601 UTC strings ending in 'Z'. Store sub-second precision
-(e.g. ``2026-10-11T14:05:12.345678Z``) so presence comparisons work with sub-second test timeouts.
+Timestamps are stored as ISO-8601 UTC strings ending in 'Z' with microsecond precision
+(e.g. ``2026-10-11T14:05:12.345678Z``, see ``format_ts``) so presence comparisons work with sub-second
+test timeouts. The format is fixed-width, so stored timestamps compare chronologically as strings.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -64,16 +67,42 @@ CREATE INDEX IF NOT EXISTS event_targets_user ON event_targets(user_id, seq);
 """
 
 
+class Row(tuple):
+    """A result row: a plain tuple (so it compares equal to tuples) that is also indexable by column
+    name, like ``sqlite3.Row``: ``row[0]``, ``row["seq"]``, ``dict(zip(row.keys(), row))``."""
+
+    _index: dict[str, int]
+
+    def __new__(cls, cursor: sqlite3.Cursor, values: tuple) -> Row:
+        row = super().__new__(cls, values)
+        row._index = _column_index(tuple(d[0] for d in cursor.description))
+        return row
+
+    def __getitem__(self, key):  # type: ignore[override]
+        if isinstance(key, str):
+            return super().__getitem__(self._index[key])
+        return super().__getitem__(key)
+
+    def keys(self) -> list[str]:
+        return list(self._index)
+
+
+@lru_cache(maxsize=256)
+def _column_index(names: tuple[str, ...]) -> dict[str, int]:
+    return {name: i for i, name in enumerate(names)}
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
     """Open the database (creating its parent directory) with WAL, foreign keys and busy_timeout (§3).
 
-    Rows are returned as ``sqlite3.Row``. The connection uses Python's default (deferred) transaction
-    handling, so ``with conn:`` commits or rolls back a unit of work.
+    Rows are returned as ``Row`` (tuples that also allow ``row["column"]``). The connection uses
+    Python's default (deferred) transaction handling, so ``with conn:`` commits or rolls back a unit
+    of work.
     """
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = Row
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
@@ -87,3 +116,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
+
+
+def format_ts(dt: datetime) -> str:
+    """Stored form of a timestamp: UTC, microseconds, 'Z' suffix (``2026-10-11T14:05:12.345678Z``)."""
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def parse_ts(value: str) -> datetime:
+    """Inverse of ``format_ts``: a timezone-aware UTC datetime."""
+    return datetime.fromisoformat(value).astimezone(UTC)

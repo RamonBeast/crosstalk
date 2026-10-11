@@ -261,9 +261,9 @@ def test_inbox_unread_counts_non_notification_events_and_omits_zero_channels(ser
     service.join("ops", user=bob)
     service.read(alice)
     service.read(bob)
-    service.send(bob, "chatter one")
-    service.send(bob, "@alice ping")
-    service.send(bob, "chatter two")
+    service.send(bob, "chatter one", channel="build")
+    service.send(bob, "@alice ping", channel="build")
+    service.send(bob, "chatter two", channel="build")
     result = service.inbox(alice)
     assert _texts(result.notifications) == ["@alice ping"]
     assert result.unread == {"build": 2}  # #ops has nothing unread, so it is omitted

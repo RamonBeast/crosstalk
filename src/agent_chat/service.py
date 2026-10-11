@@ -16,14 +16,17 @@ Conventions used throughout:
 
 from __future__ import annotations
 
+import hashlib
 import re
+import secrets
 import sqlite3
-from collections import Counter
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from . import db
 from .config import Config
 
 # --- spec constants (§4.1, §4.2, §4.5) -------------------------------------------------------------
@@ -44,6 +47,12 @@ READ_LIMIT_DEFAULT = 100  # §6.3 /read
 HISTORY_LIMIT_DEFAULT = 50  # §6.3 /history
 LIMIT_MAX = 500  # §6.3 /read, /history
 INBOX_LIMIT = 100  # DECISIONS.md: cap on notifications returned by one /inbox call
+IDLE_AFTER = 60.0  # DECISIONS.md: seconds without a request before a member shows as idle
+
+_NAME_RULE = "use 1-24 letters, digits, - or _, starting with a letter or digit"
+_CHANNEL_RULE = "use 1-32 lowercase letters, digits, - or _, starting with a letter or digit"
+_AUTH_HINT_MISSING = 'send -H "Authorization: Bearer <token>" (get one via POST /join)'
+_AUTH_HINT_UNKNOWN = "join again with POST /join (you can reuse your name if you are not active)"
 
 Kind = Literal["msg", "join", "leave", "rename"]
 Status = Literal["active", "waiting", "online", "idle"]
@@ -286,7 +295,7 @@ class PresenceCounters:
 
 def hash_token(token: str) -> str:
     """sha256 hex digest of a token; only this is stored (§4.1)."""
-    raise NotImplementedError
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def validate_name(name: str | None) -> str:
@@ -294,7 +303,14 @@ def validate_name(name: str | None) -> str:
 
     Invalid: missing/empty, not matching ``NAME_RE``, or in ``RESERVED_NAMES`` (case-insensitive).
     """
-    raise NotImplementedError
+    name = (name or "").strip()
+    if not name:
+        raise ChatError(400, "name required", "add name=<name>")
+    if not NAME_RE.fullmatch(name):
+        raise ChatError(400, f'invalid name "{name}"', _NAME_RULE)
+    if name.lower() in RESERVED_NAMES:
+        raise ChatError(400, f'name "{name}" is reserved', "pick another name")
+    return name
 
 
 def normalize_channel(channel: str | None) -> str:
@@ -302,7 +318,12 @@ def normalize_channel(channel: str | None) -> str:
 
     Raises ChatError(400) when missing or invalid. ``*`` is NOT accepted here (only ``leave`` handles it).
     """
-    raise NotImplementedError
+    name = (channel or "").strip().removeprefix("#").lower()
+    if not name:
+        raise ChatError(400, "channel required", "add channel=<name>")
+    if not CHANNEL_RE.fullmatch(name):
+        raise ChatError(400, f'invalid channel "{channel}"', _CHANNEL_RULE)
+    return name
 
 
 def parse_mentions(text: str) -> list[str]:
@@ -312,7 +333,10 @@ def parse_mentions(text: str) -> list[str]:
     >>> parse_mentions("@bob hi @Alice, mail a@b.com; @BOB again")
     ['bob', 'Alice']
     """
-    raise NotImplementedError
+    found: dict[str, str] = {}
+    for match in MENTION_RE.finditer(text):
+        found.setdefault(match.group(1).lower(), match.group(1))
+    return list(found.values())
 
 
 def can_see(event: Event, user_id: int) -> bool:
@@ -320,7 +344,7 @@ def can_see(event: Event, user_id: int) -> bool:
 
     Does NOT check membership; callers must also require an active membership in ``event.channel``.
     """
-    raise NotImplementedError
+    return not event.private or event.user_id == user_id or user_id in event.targets
 
 
 def is_notification(event: Event, user_id: int) -> bool:
@@ -329,7 +353,57 @@ def is_notification(event: Event, user_id: int) -> bool:
 
     Does NOT check membership or visibility (a private msg targeting the user is visible to them).
     """
-    raise NotImplementedError
+    if event.user_id == user_id:
+        return False
+    return event.kind != "msg" or event.to_all or user_id in event.targets
+
+
+def _clamp(limit: int) -> int:
+    """Clamp a caller-supplied limit to 1..LIMIT_MAX (limits are never rejected)."""
+    return max(1, min(limit, LIMIT_MAX))
+
+
+def _order_mentions(text: str | None, names: Iterable[str]) -> tuple[str, ...]:
+    """Target names ordered by first appearance as ``@name`` in ``text``; names no longer in the text
+    (the user was renamed since) go last, alphabetically."""
+    position = {n.lower(): i for i, n in enumerate(parse_mentions(text or ""))}
+    return tuple(sorted(names, key=lambda n: (position.get(n.lower(), len(position)), n.lower())))
+
+
+def _in_list(values: Sequence[str], prefix: str = "c") -> tuple[str, dict[str, str]]:
+    """Named placeholders for an ``IN (...)`` list: (``":c0, :c1"``, ``{"c0": .., "c1": ..}``)."""
+    params = {f"{prefix}{i}": v for i, v in enumerate(values)}
+    return ", ".join(f":{k}" for k in params), params
+
+
+def _not_member(channel: str) -> ChatError:
+    return ChatError(403, f"you are not in #{channel}", f"POST /join -d channel={channel} first")
+
+
+def _no_channels(hint: str = "POST /join -d channel=<name> first") -> ChatError:
+    return ChatError(400, "you are not in any channel", hint)
+
+
+# --- SQL fragments ---------------------------------------------------------------------------------
+# All take the viewer's id as the named parameter ``:uid``; ``e`` is ``events``, ``m`` ``memberships``.
+
+_EVENT_COLS = "e.seq, e.channel, e.ts, e.kind, e.user_id, e.user_name, e.text, e.detail, e.to_all, e.private"
+_TARGETED = "EXISTS (SELECT 1 FROM event_targets t WHERE t.seq = e.seq AND t.user_id = :uid)"
+_VISIBLE = f"(e.private = 0 OR e.user_id = :uid OR {_TARGETED})"  # can_see (§4.5)
+_UNREAD = f"(e.user_id != :uid AND {_VISIBLE})"  # visible and not own
+_NOTIFICATION = f"(e.user_id != :uid AND (e.kind != 'msg' OR e.to_all = 1 OR {_TARGETED}))"  # §4.6
+
+
+def _after_cursor(cursor: Literal["read_seq", "notify_seq"], channels: Sequence[str]) -> tuple[str, dict]:
+    """``FROM ... WHERE ...`` selecting the viewer's events after ``cursor`` in their active memberships of
+    ``channels``. ``CROSS JOIN`` pins memberships as the outer loop, so each channel is a range scan on
+    ``events_channel_seq`` that touches only events after the cursor."""
+    in_sql, params = _in_list(channels)
+    sql = (
+        f"FROM memberships m CROSS JOIN events e ON e.channel = m.channel AND e.seq > m.{cursor} "
+        f"WHERE m.user_id = :uid AND m.state = 'active' AND m.channel IN ({in_sql})"
+    )
+    return sql, params
 
 
 # --- service ---------------------------------------------------------------------------------------
@@ -339,6 +413,8 @@ class Service:
     """All domain operations on one SQLite connection (schema must already exist: ``db.init_schema``).
 
     ``now`` is the injectable clock (timezone-aware UTC) used for timestamps, presence and idle times.
+    Every mutating operation runs in one transaction (``with self.conn``) and validates its input before
+    writing, so a rejected call leaves no rows behind.
     """
 
     def __init__(
@@ -361,14 +437,32 @@ class Service:
         Raises ChatError(401) with message ``missing token`` when ``token`` is None/empty, and
         ``unknown token`` when no user has that token hash (hints as in §6.1).
         """
-        raise NotImplementedError
+        if not token:
+            raise ChatError(401, "missing token", _AUTH_HINT_MISSING)
+        row = self.conn.execute(
+            "SELECT id, name FROM users WHERE token_hash = ?", (hash_token(token),)
+        ).fetchone()
+        if row is None:
+            raise ChatError(401, "unknown token", _AUTH_HINT_UNKNOWN)
+        return User(row["id"], row["name"])
 
     def touch(self, user: User) -> list[Event]:
         """Record activity (§6.1 "Activity", §4.3): set ``last_seen_at = now`` and reactivate every
         ``timeout`` membership of the user (cursors kept), emitting a ``join`` event with
         ``detail='back'`` in each. ``left`` memberships are not touched. Returns the emitted events.
         """
-        raise NotImplementedError
+        now = self._now()
+        with self.conn:
+            self.conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (db.format_ts(now), user.id))
+            channels = self._channels_in_state(user.id, "timeout")
+            if not channels:
+                return []
+            name = self._user(user.id).name
+            emitted = []
+            for channel in channels:
+                self._set_state(channel, user.id, "active")
+                emitted.append(self._emit(channel, "join", user.id, name, now, detail="back"))
+            return emitted
 
     # -- operations ---------------------------------------------------------------------------------
 
@@ -391,12 +485,54 @@ class Service:
         With ``user`` (token holder): ``channel`` required, ``name`` ignored, ``key`` not checked; if
         ``name`` is given and differs case-insensitively from the user's name, set ``note``.
 
-        Creates the channel if new. First join or rejoin after ``left``: membership becomes active,
-        both cursors = channel max seq, a ``join`` event is emitted, and ``messages`` holds the last
-        ``config.history_on_join`` visible messages (``history=True``). Already active: no event,
-        ``messages`` is catch-up (``history=False``, cursors advanced).
+        Creates the channel if new. First join or rejoin after ``left`` (or ``timeout``, which only a
+        token-less join can meet): membership becomes active, both cursors = channel max seq, a ``join``
+        event is emitted, and ``messages`` holds the last ``config.history_on_join`` visible events
+        (``history=True``). The caller's own just-emitted ``join`` event is not part of ``messages``.
+        Already active: no event, ``messages`` is catch-up over all the caller's active channels
+        (``history=False``, cursors advanced, limit ``config.catchup_limit``).
         """
-        raise NotImplementedError
+        if user is None and self.config.join_key and key != self.config.join_key:
+            raise ChatError(403, "join key required", "add key=<key>")
+        channel = normalize_channel(channel)
+        wanted = validate_name(name) if user is None else ""
+        now = self._now()
+        with self.conn:
+            token = note = None
+            if user is None:
+                user, token = self._admit(wanted, now)
+            else:
+                user = self._user(user.id)
+                if name and name.strip().lower() != user.name.lower():
+                    note = f"you are {user.name}; use POST /name to rename"
+            self.conn.execute(
+                "INSERT OR IGNORE INTO channels (name, created_at, created_by) VALUES (?, ?, ?)",
+                (channel, db.format_ts(now), user.id),
+            )
+            emitted: list[Event] = []
+            already_active = self._is_active(channel, user.id)
+            if already_active:
+                catchup = self._take_unread(
+                    user.id, self._active_channels(user.id), self.config.catchup_limit
+                )
+                messages, more = catchup.events, catchup.more
+            else:
+                self._activate(channel, user.id, now)
+                emitted.append(self._emit(channel, "join", user.id, user.name, now))
+                messages = self._history(user.id, channel, emitted[0].seq, self.config.history_on_join)
+                more = 0
+            return JoinResult(
+                user=user,
+                channel=channel,
+                token=token,
+                already_active=already_active,
+                history=not already_active,
+                members=self._members(channel, user.id, now),
+                messages=messages,
+                more=more,
+                note=note,
+                emitted=emitted,
+            )
 
     def send(
         self, user: User, text: str | None, channel: str | None = None, private: bool = False
@@ -410,35 +546,112 @@ class Service:
         ``@all`` sets ``to_all``. ``private``: ``@all`` → 400; no valid mention → 400 ``private messages
         need at least one @name of a channel member``. Rate limiting is NOT done here (Hub.rate).
 
-        The sender's own message is excluded from their catch-up; catch-up uses limit
-        ``config.catchup_limit`` and advances the cursors past everything returned (and past the sent
-        message).
+        The sender's own message is excluded from their catch-up (own events are never unread). Catch-up
+        spans all of the sender's active channels and follows ``read`` exactly with limit
+        ``config.catchup_limit``: cursors advance to the last event returned, so when catch-up is
+        truncated (``more > 0``) the remaining unread events are NOT skipped and a later ``read``
+        returns them.
         """
-        raise NotImplementedError
+        if text is None or not text.strip():
+            raise ChatError(400, "empty message", "send some text")
+        if len(text) > self.config.max_message:
+            raise ChatError(
+                413,
+                f"message too long ({len(text)} > {self.config.max_message} chars)",
+                "post a file path instead",
+            )
+        channel = self._single_channel(user.id, channel, ambiguous_hint="add channel=<name>")
+        members = self._member_rows(channel)
+        by_key = {row["name"].lower(): row for row in members}
+        to_all = False
+        targets: dict[int, str] = {}
+        unknown: list[str] = []
+        for mention in parse_mentions(text):
+            if mention.lower() == "all":
+                to_all = True
+            elif (row := by_key.get(mention.lower())) is not None:
+                targets[row["id"]] = row["name"]
+            else:
+                unknown.append(mention)
+        if private and to_all:
+            raise ChatError(400, "private messages can't use @all", "address people with @name instead")
+        if private and not targets:
+            raise ChatError(400, "private messages need at least one @name of a channel member")
+        now = self._now()
+        with self.conn:
+            name = self._user(user.id).name
+            event = self._emit(
+                channel, "msg", user.id, name, now, text=text, to_all=to_all, private=private, targets=targets
+            )
+            catchup = self._take_unread(user.id, self._active_channels(user.id), self.config.catchup_limit)
+        return SendResult(event, channel, unknown, [row["name"] for row in members], catchup, emitted=[event])
 
     def read(self, user: User, channel: str | None = None, limit: int = READ_LIMIT_DEFAULT) -> ReadResult:
         """Unread visible events oldest-first (§6.3 GET /read), across all active channels or the named
         one (403 if not active there). Own events are skipped. Sets ``read_seq`` (and raises
-        ``notify_seq`` to at least it) up to the last event returned. ``limit`` clamped to 1..500.
+        ``notify_seq`` to at least it) up to the last event returned; when nothing is left unread the
+        cursors move to the current head, which is equivalent and keeps later scans short.
+        ``limit`` clamped to 1..500.
         """
-        raise NotImplementedError
+        with self.conn:
+            return self._take_unread(user.id, self._scope(user.id, channel), _clamp(limit))
 
     def pending(self, user: User, channel: str | None = None, all: bool = False) -> bool:
         """Wait check (§6.3 GET /wait step 1): True if any notification exists after ``notify_seq``
         (with ``all=True``: any unread visible event after ``read_seq``), in the user's active channels
         or the named one. Read-only.
         """
-        raise NotImplementedError
+        channels = self._scope(user.id, channel)
+        if not channels:
+            return False
+        if all:
+            source, params = _after_cursor("read_seq", channels)
+            condition = _UNREAD
+        else:
+            source, params = _after_cursor("notify_seq", channels)
+            condition = f"{_NOTIFICATION} AND {_VISIBLE}"
+        row = self.conn.execute(
+            f"SELECT 1 {source} AND {condition} LIMIT 1", {**params, "uid": user.id}
+        ).fetchone()
+        return row is not None
 
     def inbox(self, user: User, channel: str | None = None) -> InboxResult:
-        """New notifications only (§6.3 GET /inbox): returns notifications after ``notify_seq`` and
-        advances only ``notify_seq`` past those returned; ``read_seq`` is unchanged.
+        """New notifications only (§6.3 GET /inbox): returns notifications after ``notify_seq`` (at most
+        ``INBOX_LIMIT``, oldest first) and advances only ``notify_seq`` past those returned;
+        ``read_seq`` is unchanged. ``unread`` covers the same channels as the notifications.
         """
-        raise NotImplementedError
+        with self.conn:
+            channels = self._scope(user.id, channel)
+            if not channels:
+                return InboxResult()
+            source, params = _after_cursor("notify_seq", channels)
+            rows = self.conn.execute(
+                f"SELECT {_EVENT_COLS} {source} AND {_NOTIFICATION} AND {_VISIBLE} ORDER BY e.seq LIMIT :lim",
+                {**params, "uid": user.id, "lim": INBOX_LIMIT + 1},
+            ).fetchall()
+            truncated = len(rows) > INBOX_LIMIT
+            notifications = self._events(rows[:INBOX_LIMIT], user.id)
+            upto = notifications[-1].seq if truncated else self._head()
+            self._advance(user.id, channels, upto, read=False)
+            delivered = Counter(e.channel for e in notifications)
+            unread = {}
+            for name, (count, _) in self._unread_by_channel(user.id, channels).items():
+                if count - delivered[name] > 0:
+                    unread[name] = count - delivered[name]
+            return InboxResult(notifications, unread)
 
     def who(self, user: User, channel: str | None = None) -> WhoResult:
-        """The caller, their channels, and members with presence (§6.3 GET /who, §4.7)."""
-        raise NotImplementedError
+        """The caller, their channels, and members with presence (§6.3 GET /who, §4.7).
+
+        ``channel`` (403 unless active there) limits ``members`` to that channel; ``channels`` always
+        lists all of the caller's active channels.
+        """
+        channels = self._active_channels(user.id)
+        shown = channels if channel is None else [self._require_active(user.id, channel)]
+        now = self._now()
+        return WhoResult(
+            self._user(user.id), channels, {name: self._members(name, user.id, now) for name in shown}
+        )
 
     def history(
         self,
@@ -452,21 +665,53 @@ class Service:
         user is in exactly one channel (else 400). Own events are included. Cursors are not touched.
         ``limit`` clamped to 1..500.
         """
-        raise NotImplementedError
+        channel = self._single_channel(user.id, channel, ambiguous_hint="add channel=<name>")
+        return HistoryResult(channel, self._history(user.id, channel, before, _clamp(limit)))
 
     def leave(self, user: User, channel: str | None = None) -> LeaveResult:
         """Leave one channel, or all with ``channel='*'`` (§6.3 POST /leave). Membership → ``left``,
         emits ``leave`` (detail None). Omitted channel: the single active channel, else 400 asking for
         ``channel=<name>`` or ``channel=*``. Named channel not active → 403. ``*`` with no channels → 400.
         """
-        raise NotImplementedError
+        if channel is not None and channel.strip() == "*":
+            channels = self._active_channels(user.id)
+            if not channels:
+                raise _no_channels("nothing to leave")
+        else:
+            hint = "add channel=<name>, or channel=* to leave all"
+            channels = [self._single_channel(user.id, channel, ambiguous_hint=hint)]
+        now = self._now()
+        with self.conn:
+            user_name = self._user(user.id).name
+            emitted = []
+            for left in channels:
+                self._set_state(left, user.id, "left")
+                emitted.append(self._emit(left, "leave", user.id, user_name, now))
+        return LeaveResult(channels, emitted)
 
     def rename(self, user: User, name: str | None) -> RenameResult:
         """Rename the user (§6.3 POST /name): validate (400), uniqueness (409 unless the name key is the
         user's own, i.e. a case change), then emit one ``rename`` event (detail = old name, user_name =
-        new name) per active channel.
+        new name) per active channel. Renaming to the exact current name changes nothing and emits
+        nothing.
         """
-        raise NotImplementedError
+        new = validate_name(name)
+        now = self._now()
+        with self.conn:
+            current = self._user(user.id)
+            owner = self.conn.execute("SELECT id FROM users WHERE name_key = ?", (new.lower(),)).fetchone()
+            if owner is not None and owner["id"] != user.id:
+                raise self._name_in_use(new)
+            if new == current.name:
+                return RenameResult(current, current.name)
+            self.conn.execute(
+                "UPDATE users SET name = ?, name_key = ? WHERE id = ?", (new, new.lower(), user.id)
+            )
+            emitted = [
+                self._emit(channel, "rename", user.id, new, now, detail=current.name)
+                for channel in self._active_channels(user.id)
+            ]
+        return RenameResult(User(user.id, new), current.name, emitted)
 
     # -- status / listings --------------------------------------------------------------------------
 
@@ -474,11 +719,17 @@ class Service:
         """Per-channel unread counts for the status line (§6.1), only channels with unread > 0,
         sorted by channel name. Empty list when nothing is unread.
         """
-        raise NotImplementedError
+        counts = self._unread_by_channel(user.id, self._active_channels(user.id))
+        return [UnreadCount(name, unread, for_you) for name, (unread, for_you) in counts.items()]
 
     def channels(self) -> list[ChannelInfo]:
         """All channels sorted by name with their active member counts (GET /channels)."""
-        raise NotImplementedError
+        rows = self.conn.execute(
+            "SELECT c.name, COUNT(m.user_id) AS members FROM channels c "
+            "LEFT JOIN memberships m ON m.channel = c.name AND m.state = 'active' "
+            "GROUP BY c.name ORDER BY c.name"
+        ).fetchall()
+        return [ChannelInfo(row["name"], row["members"]) for row in rows]
 
     # -- SSE support --------------------------------------------------------------------------------
 
@@ -486,19 +737,33 @@ class Service:
         """The event as ``user_id`` sees it: None unless the user is an active member of
         ``event.channel`` and ``can_see``; otherwise a copy with ``for_you`` set (§6.3 /events).
         """
-        raise NotImplementedError
+        if not can_see(event, user_id) or not self._is_active(event.channel, user_id):
+            return None
+        return replace(event, for_you=is_notification(event, user_id))
 
     def events_since(self, user: User, since: int, limit: int = LIMIT_MAX) -> list[Event]:
         """Visible events with ``seq > since`` in the user's active channels, oldest-first, at most
-        ``limit``, with ``for_you`` set (SSE resume via Last-Event-ID / ``?since=``). No cursor change.
+        ``limit`` (clamped to 1..500; the oldest are kept), with ``for_you`` set (SSE resume via
+        Last-Event-ID / ``?since=``). No cursor change.
         """
-        raise NotImplementedError
+        rows = self.conn.execute(
+            f"SELECT {_EVENT_COLS} FROM memberships m "
+            "CROSS JOIN events e ON e.channel = m.channel AND e.seq > :since "
+            f"WHERE m.user_id = :uid AND m.state = 'active' AND {_VISIBLE} ORDER BY e.seq LIMIT :lim",
+            {"uid": user.id, "since": since, "lim": _clamp(limit)},
+        ).fetchall()
+        return self._events(rows, user.id)
 
     def presence_of(self, user_id: int) -> list[PresenceChange]:
-        """The user's current presence status in each of their active channels (for SSE presence
-        frames when a waiting/SSE counter transitions).
+        """The user's current presence status in each of their active channels, sorted by channel (for
+        SSE presence frames when a waiting/SSE counter transitions). Empty for unknown users.
         """
-        raise NotImplementedError
+        row = self.conn.execute("SELECT name, last_seen_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            return []
+        status, _ = self._status(user_id, row["last_seen_at"], self._now())
+        user = User(user_id, row["name"])
+        return [PresenceChange(channel, user, status) for channel in self._active_channels(user_id)]
 
     # -- presence sweep -----------------------------------------------------------------------------
 
@@ -506,6 +771,290 @@ class Service:
         """Time out non-present users (§4.7): every ``active`` membership whose user is not present
         (``now - last_seen_at >= config.presence_timeout``, not waiting, no SSE) becomes ``timeout``
         with a ``leave`` event (detail ``timeout``). No-op when ``presence_timeout == 0``.
-        Returns the emitted events.
+        Returns the emitted events, oldest first.
         """
-        raise NotImplementedError
+        if self.config.presence_timeout <= 0:
+            return []
+        now = self._now()
+        cutoff = db.format_ts(now - timedelta(seconds=self.config.presence_timeout))
+        with self.conn:
+            rows = self.conn.execute(
+                "SELECT m.channel, m.user_id, u.name FROM memberships m JOIN users u ON u.id = m.user_id "
+                "WHERE m.state = 'active' AND u.last_seen_at <= ? ORDER BY m.user_id, m.channel",
+                (cutoff,),
+            ).fetchall()
+            emitted = []
+            for row in rows:
+                uid = row["user_id"]
+                if self.presence.is_waiting(uid) or self.presence.is_online(uid):
+                    continue
+                self._set_state(row["channel"], uid, "timeout")
+                emitted.append(self._emit(row["channel"], "leave", uid, row["name"], now, detail="timeout"))
+            return emitted
+
+    # -- helpers: time, users, memberships ----------------------------------------------------------
+
+    def _now(self) -> datetime:
+        return self.now().astimezone(UTC)
+
+    def _user(self, user_id: int) -> User:
+        """The user's current record (names change, so a caller's ``User`` may be stale)."""
+        row = self.conn.execute("SELECT id, name FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise ChatError(401, "unknown token", _AUTH_HINT_UNKNOWN)
+        return User(row["id"], row["name"])
+
+    @staticmethod
+    def _name_in_use(name: str) -> ChatError:
+        return ChatError(409, f'name "{name}" is in use', f'pick another, e.g. "{name[:22]}-2"')
+
+    def _admit(self, name: str, now: datetime) -> tuple[User, str]:
+        """Token-less join identity (§4.8): create the user, or reclaim the name by rotating the token of
+        its current owner when they are not present anywhere. Returns the user and the new plaintext
+        token. A reclaimed user keeps their stored display name."""
+        token = secrets.token_urlsafe(18)
+        stamp = db.format_ts(now)
+        row = self.conn.execute("SELECT id, name FROM users WHERE name_key = ?", (name.lower(),)).fetchone()
+        if row is None:
+            cur = self.conn.execute(
+                "INSERT INTO users (name, name_key, token_hash, created_at, last_seen_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, name.lower(), hash_token(token), stamp, stamp),
+            )
+            assert cur.lastrowid is not None
+            return User(cur.lastrowid, name), token
+        uid = row["id"]
+        if self._active_channels(uid) or self.presence.is_waiting(uid) or self.presence.is_online(uid):
+            raise self._name_in_use(name)
+        self.conn.execute(
+            "UPDATE users SET token_hash = ?, last_seen_at = ? WHERE id = ?", (hash_token(token), stamp, uid)
+        )
+        return User(uid, row["name"]), token
+
+    def _channels_in_state(self, user_id: int, state: str) -> list[str]:
+        rows = self.conn.execute(
+            "SELECT channel FROM memberships WHERE user_id = ? AND state = ? ORDER BY channel",
+            (user_id, state),
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def _active_channels(self, user_id: int) -> list[str]:
+        return self._channels_in_state(user_id, "active")
+
+    def _is_active(self, channel: str, user_id: int) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM memberships WHERE channel = ? AND user_id = ? AND state = 'active'",
+            (channel, user_id),
+        ).fetchone()
+        return row is not None
+
+    def _require_active(self, user_id: int, channel: str | None) -> str:
+        """Normalise ``channel`` and require an active membership in it (403 otherwise)."""
+        name = normalize_channel(channel)
+        if not self._is_active(name, user_id):
+            raise _not_member(name)
+        return name
+
+    def _scope(self, user_id: int, channel: str | None) -> list[str]:
+        """Channels a read-like call covers: all active ones, or just the named one (403 if not active)."""
+        if channel is None:
+            return self._active_channels(user_id)
+        return [self._require_active(user_id, channel)]
+
+    def _single_channel(self, user_id: int, channel: str | None, *, ambiguous_hint: str) -> str:
+        """The named channel (403 if not active), or the user's only active channel (400 if none/several)."""
+        if channel is not None:
+            return self._require_active(user_id, channel)
+        channels = self._active_channels(user_id)
+        if not channels:
+            raise _no_channels()
+        if len(channels) > 1:
+            raise ChatError(400, "you are in " + ", ".join(f"#{c}" for c in channels), ambiguous_hint)
+        return channels[0]
+
+    def _set_state(self, channel: str, user_id: int, state: str) -> None:
+        self.conn.execute(
+            "UPDATE memberships SET state = ? WHERE channel = ? AND user_id = ?", (state, channel, user_id)
+        )
+
+    def _activate(self, channel: str, user_id: int, now: datetime) -> None:
+        """First join or rejoin (§4.3): membership active, both cursors at the channel's max seq."""
+        (head,) = self.conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE channel = ?", (channel,)
+        ).fetchone()
+        self.conn.execute(
+            "INSERT INTO memberships (channel, user_id, state, joined_at, read_seq, notify_seq) "
+            "VALUES (?, ?, 'active', ?, ?, ?) "
+            "ON CONFLICT (channel, user_id) DO UPDATE SET state = 'active', joined_at = excluded.joined_at, "
+            "read_seq = excluded.read_seq, notify_seq = excluded.notify_seq",
+            (channel, user_id, db.format_ts(now), head, head),
+        )
+
+    def _member_rows(self, channel: str) -> list[db.Row]:
+        """Active members of ``channel`` (id, name, last_seen_at), sorted by name case-insensitively."""
+        return self.conn.execute(
+            "SELECT u.id, u.name, u.last_seen_at FROM memberships m JOIN users u ON u.id = m.user_id "
+            "WHERE m.channel = ? AND m.state = 'active' ORDER BY u.name_key",
+            (channel,),
+        ).fetchall()
+
+    def _members(self, channel: str, viewer_id: int, now: datetime) -> list[Member]:
+        members = []
+        for row in self._member_rows(channel):
+            status, idle = self._status(row["id"], row["last_seen_at"], now)
+            members.append(Member(User(row["id"], row["name"]), status, row["id"] == viewer_id, idle))
+        return members
+
+    def _status(self, user_id: int, last_seen_at: str, now: datetime) -> tuple[Status, int | None]:
+        """Presence status and idle minutes (DECISIONS precedence: waiting, online, idle, active)."""
+        if self.presence.is_waiting(user_id):
+            return "waiting", None
+        if self.presence.is_online(user_id):
+            return "online", None
+        idle = (now - db.parse_ts(last_seen_at)).total_seconds()
+        if idle >= IDLE_AFTER:
+            return "idle", int(idle // 60)
+        return "active", None
+
+    # -- helpers: events and cursors ----------------------------------------------------------------
+
+    def _emit(
+        self,
+        channel: str,
+        kind: Kind,
+        user_id: int,
+        user_name: str,
+        now: datetime,
+        *,
+        text: str | None = None,
+        detail: str | None = None,
+        to_all: bool = False,
+        private: bool = False,
+        targets: dict[int, str] | None = None,
+    ) -> Event:
+        """Insert one event (and its targets: user id -> name) and return it (``for_you`` False)."""
+        targets = targets or {}
+        cur = self.conn.execute(
+            "INSERT INTO events (channel, ts, kind, user_id, user_name, text, detail, to_all, private) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (channel, db.format_ts(now), kind, user_id, user_name, text, detail, int(to_all), int(private)),
+        )
+        seq = cur.lastrowid
+        assert seq is not None
+        self.conn.executemany(
+            "INSERT INTO event_targets (seq, user_id) VALUES (?, ?)", [(seq, uid) for uid in targets]
+        )
+        return Event(
+            seq=seq,
+            channel=channel,
+            ts=now,
+            kind=kind,
+            user_id=user_id,
+            user_name=user_name,
+            text=text,
+            detail=detail,
+            to_all=to_all,
+            private=private,
+            targets=frozenset(targets),
+            mentions=_order_mentions(text, targets.values()),
+        )
+
+    def _events(self, rows: Sequence[db.Row], viewer_id: int) -> list[Event]:
+        """Build Events from ``_EVENT_COLS`` rows, loading targets in one query; ``for_you`` per viewer."""
+        msg_seqs = [row["seq"] for row in rows if row["kind"] == "msg"]
+        targets: dict[int, dict[int, str]] = defaultdict(dict)
+        if msg_seqs:
+            placeholders = ", ".join("?" * len(msg_seqs))
+            for t in self.conn.execute(
+                "SELECT t.seq, t.user_id, u.name FROM event_targets t JOIN users u ON u.id = t.user_id "
+                f"WHERE t.seq IN ({placeholders})",
+                msg_seqs,
+            ):
+                targets[t["seq"]][t["user_id"]] = t["name"]
+        events = []
+        for row in rows:
+            hits = targets.get(row["seq"], {})
+            event = Event(
+                seq=row["seq"],
+                channel=row["channel"],
+                ts=db.parse_ts(row["ts"]),
+                kind=row["kind"],
+                user_id=row["user_id"],
+                user_name=row["user_name"],
+                text=row["text"],
+                detail=row["detail"],
+                to_all=bool(row["to_all"]),
+                private=bool(row["private"]),
+                targets=frozenset(hits),
+                mentions=_order_mentions(row["text"], hits.values()),
+            )
+            events.append(replace(event, for_you=is_notification(event, viewer_id)))
+        return events
+
+    def _head(self) -> int:
+        """The highest seq ever assigned (0 when there are no events)."""
+        (head,) = self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()
+        return head
+
+    def _advance(self, user_id: int, channels: Sequence[str], upto: int, *, read: bool) -> None:
+        """Raise ``notify_seq`` (and with ``read`` also ``read_seq``) to at least ``upto`` in ``channels``.
+        Cursors never move backwards and ``notify_seq >= read_seq`` is preserved."""
+        in_sql, params = _in_list(channels)
+        sets = "notify_seq = MAX(notify_seq, :upto)"
+        if read:
+            sets += ", read_seq = MAX(read_seq, :upto)"
+        self.conn.execute(
+            f"UPDATE memberships SET {sets} "
+            f"WHERE user_id = :uid AND state = 'active' AND channel IN ({in_sql})",
+            {**params, "uid": user_id, "upto": upto},
+        )
+
+    def _take_unread(self, user_id: int, channels: Sequence[str], limit: int) -> ReadResult:
+        """Read semantics shared by read, catch-up and wait (§4.3, §6.3 /read): the oldest ``limit``
+        unread visible events (not own) in ``channels``, then advance both cursors to the last one
+        returned (or to the head when nothing is left), so a truncated batch never skips events."""
+        if not channels:
+            return ReadResult()
+        limit = max(limit, 0)
+        source, params = _after_cursor("read_seq", channels)
+        params["uid"] = user_id
+        rows = self.conn.execute(
+            f"SELECT {_EVENT_COLS} {source} AND {_UNREAD} ORDER BY e.seq LIMIT :lim",
+            {**params, "lim": limit + 1},
+        ).fetchall()
+        more = 0
+        if len(rows) > limit:
+            (total,) = self.conn.execute(f"SELECT COUNT(*) {source} AND {_UNREAD}", params).fetchone()
+            more = total - limit
+        events = self._events(rows[:limit], user_id)
+        if not more:
+            self._advance(user_id, channels, self._head(), read=True)
+        elif events:
+            self._advance(user_id, channels, events[-1].seq, read=True)
+        return ReadResult(events, more)
+
+    def _unread_by_channel(self, user_id: int, channels: Sequence[str]) -> dict[str, tuple[int, int]]:
+        """``{channel: (unread, for_you)}`` for channels with unread visible events after ``read_seq``
+        (not own), sorted by channel; ``for_you`` counts the notifications among them (§4.6)."""
+        if not channels:
+            return {}
+        source, params = _after_cursor("read_seq", channels)
+        rows = self.conn.execute(
+            f"SELECT m.channel, COUNT(*) AS unread, SUM({_NOTIFICATION}) AS for_you {source} AND {_UNREAD} "
+            "GROUP BY m.channel ORDER BY m.channel",
+            {**params, "uid": user_id},
+        ).fetchall()
+        return {row["channel"]: (row["unread"], row["for_you"]) for row in rows}
+
+    def _history(self, user_id: int, channel: str, before: int | None, limit: int) -> list[Event]:
+        """The latest ``limit`` events of ``channel`` visible to the user with ``seq < before``,
+        oldest first. Own events included; no cursor change."""
+        if limit <= 0:
+            return []
+        bound = "" if before is None else "AND e.seq < :before"
+        rows = self.conn.execute(
+            f"SELECT * FROM (SELECT {_EVENT_COLS} FROM events e WHERE e.channel = :ch {bound} AND {_VISIBLE} "
+            "ORDER BY e.seq DESC LIMIT :lim) ORDER BY seq",
+            {"uid": user_id, "ch": channel, "before": before, "lim": limit},
+        ).fetchall()
+        return self._events(rows, user_id)

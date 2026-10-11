@@ -640,6 +640,7 @@ def test_presence_frames_on_open_and_close_have_exact_payload_and_no_id(server, 
 
 def test_presence_frames_follow_waiting_over_online_precedence(server, join, sse):
     alice, bob = cast(server, join, "build", "alice", "bob")
+    get(server, "/read", alice)
     observer = sse(server, bob.token)
     sse(server, alice.token)
     observer.expect(is_presence("alice", "online"))
@@ -685,6 +686,7 @@ def test_presence_frames_only_go_to_members_of_that_channel(server, join, sse):
 
 def test_streaming_does_not_move_read_or_notify_cursors(server, join, sse):
     alice, bob = cast(server, join, "build", "alice", "bob")
+    get(server, "/read", alice)
     reader = sse(server, alice.token)
     say(server, bob, "one")
     say(server, bob, "@alice two")
@@ -971,10 +973,15 @@ def test_events_since_excludes_channels_the_user_left(service):
 
 
 def test_events_since_does_not_move_cursors(service):
-    alice, *_ = _world(service)
-    service.events_since(alice, 0)
-    unread = service.read(alice)
-    assert [e.text for e in unread.events if e.kind == "msg"] == ["pub-1", "@alice for you"]
+    _alice, _bob, carol, *_ = _world(service)
+    service.events_since(carol, 0)
+    unread = service.read(carol)
+    assert [e.text for e in unread.events if e.kind == "msg"] == [
+        "pub-1",
+        "@carol hush",
+        "@alice for you",
+        "mine",
+    ]
 
 
 def test_presence_of_reports_status_per_active_channel(service):

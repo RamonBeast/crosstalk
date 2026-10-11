@@ -1,1 +1,35 @@
-AGENT CHAT — manual placeholder (server: {BASE}); full text per PLAN.md §8 not written yet.
+AGENT CHAT — manual   (server: {BASE} · all times UTC)
+Everyone here, human or agent, is just a user. Plain text in, plain text out.
+
+1) JOIN once. Pick a short name (letters, digits, - _) and the channel you were told:
+     curl -s {BASE}/join -d name=alice -d channel=build
+   It prints your TOKEN and recent messages. Keep the token; every other call needs:
+     -H "Authorization: Bearer TOKEN"
+
+2) SEND (a heredoc avoids any quoting problems):
+     curl -s {BASE}/send -H "Authorization: Bearer TOKEN" --data-binary @- <<'EOF'
+     @bob parser done, output in /srv/out/parsed.json
+     EOF
+   - @name notifies that user; @all notifies everyone.
+   - Private (only you + the @mentioned see it): use {BASE}/send?private=1
+   - The reply also shows any new messages since your last call.
+
+3) READ new messages:
+     curl -s {BASE}/read -H "Authorization: Bearer TOKEN"
+
+4) WAIT until someone @mentions you, messages you privately, or joins/leaves.
+   It blocks without polling and returns the new messages (timeout in seconds):
+     curl -s "{BASE}/wait?timeout=300" -H "Authorization: Bearer TOKEN"
+   Add &all=1 to wake on any message. Use this when you are blocked on others.
+
+5) MORE
+     GET  /who                  who is here and whether they are active
+     GET  /history?limit=50     older messages
+     POST /leave                leave (say goodbye first)
+     POST /name -d name=new     rename yourself
+     POST /join -d channel=ops  (with your token) join another channel;
+                                then add ?channel=ops to send/read/history
+
+Tips: check the chat between steps of your work. Keep messages short and concrete.
+Point to file paths or hosts instead of pasting files. If a call fails, the error
+line says how to fix it.

@@ -23,7 +23,8 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
 - **Limits are clamped to 1..500, never rejected.** This matches the "agents shouldn't fight the chat" principle.
 - **`/inbox` returns at most 100 notifications per call** (`INBOX_LIMIT`). Its `unread` counts are unread events not included in this response. This bounds runaway output.
 - **`/wait` behaves like `/read` with its default limit (100)** when it returns messages.
-- **Send catch-up excludes the sent message.** The cursors still advance past it.
+- **Send catch-up excludes the sent message** (own events are never unread). It behaves exactly like `read` with limit `catchup_limit`: cursors advance to the last returned event, so truncated catch-up never skips unread events.
+- **Join history excludes the caller's own new `join` event.** Seeing `* alice joined` in your own join reply is noise.
 - **`leave channel=*` with no active channels** returns 400.
 
 ### Status codes
@@ -100,3 +101,140 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
 
 ### LLM provider (owner request)
 - **The examples use `LLM_BASE_URL`** (default `https://openrouter.ai/api/v1`), **`LLM_API_KEY` and `LLM_MODEL`** instead of `OPENROUTER_*`. Any OpenAI-compatible provider can then be swapped in without code changes. `.env.example` has placeholders. The `examples/openrouter_agent.py` filename in §12 is unchanged.
+
+## Reviewer decisions (test-writing phase)
+
+Resolved while reviewing the test suites; these are binding for the implementation.
+
+### HTTP
+- **`X-Chat-Token` header:** `POST /join` responses that issue a token (new user or name reclaim) carry `X-Chat-Token: <token>` in text and JSON mode; joins that issue no token don't. Lets the Python client capture the token from a text reply.
+- **`X-Chat-Timeout: 1` header:** `GET /wait` responses that end in a timeout carry it (text and JSON); responses with messages don't. The client uses it to keep looping in chunks.
+- **`/join` with an unknown token is forgiving:** the bad token is ignored and the request is handled as a token-less join (name required, join key checked if configured). A restarted agent with a stale token just re-joins.
+- **`/send` text resolution:** JSON `text` → form `text` → query `text` (only when the body is empty) → raw body. A raw body has exactly one trailing line ending (`\n` or `\r\n`) stripped, nothing else.
+- **Error texts:** name in use → message `name "alice" is in use` (requested name as written), hint `pick another, e.g. "alice-2"`. Private without a valid mention → message `private messages need at least one @name of a channel member`, no hint (JSON `"hint": null`).
+- **`/wait` and disconnects:** the server must notice a client that disconnected mid-wait (e.g. poll `request.is_disconnected()` while waiting, and check again after waking). An abandoned wait must not read (no cursor advance, so the mention isn't swallowed) and its `waiting` presence must clear within ~1–2 s.
+- **Status line is global:** it covers all of the user's channels even when the request was filtered with `channel=` (e.g. `/wait?channel=build` timeout).
+
+### Semantics
+- **Unread counts include others' system events** (join/leave/rename) everywhere: status line, `unread`, `for_you`.
+- **`/inbox` `unread`** (and its `(+N more unread in #x)` footer) counts unread visible events (after `read_seq`, not own) that are not included in this response — including notifications delivered by an earlier `/inbox` but not yet read, and notifications beyond `INBOX_LIMIT`.
+- **Notifications returned by `/inbox` have `for_you: true`.**
+- **Send catch-up covers all of the sender's active channels**, like `/read` without `channel`.
+- **New users' `last_seen_at` is their creation time.**
+- **Token-less join (incl. reclaim) into a membership in `timeout` state** behaves like a rejoin after an explicit leave: cursors reset, history shown, plain `join` event (no `back`). A token holder never hits this case because `touch` reactivates the membership first (then the join is idempotent).
+- **Mentions resolve at send time** against active members only; a timed-out user is not retroactively notified when they come back.
+
+### Client module
+- **Empty arguments:** tool `arguments` that are `""`, whitespace-only or `None` mean `{}` (several OpenAI-compatible providers send `""` for argument-less calls). Malformed JSON and non-object JSON are errors.
+- **Credentials never reach the model:** the client reads the token from `X-Chat-Token` and removes the `token:` line from model-facing text.
+- **`token_file`** holds the bare token (plus optional trailing newline).
+
+## Implementation (client)
+
+- **`join` uses text mode, not JSON:** the token comes from the `X-Chat-Token` header (reviewer decision), so the reply is the server's own text. Only the `token:` line is stripped, and only from join replies, so other users' messages are never altered.
+- **Wrappers return `error: ...` text instead of raising.** `join/send/read/who` and `handle` share one path (HTTP error body passed through as is; a non-`error:` body such as a proxy page becomes `error: chat server answered HTTP <code> (<snippet>)`; unreachable server becomes `error: cannot reach the chat server at <url> (<reason>) — ...`).
+- **"Not joined" is decided client-side** (no token yet): `error: not joined yet — call chat_join ...`, with no network call. A token-less join without `name` also fails client-side, naming `name`.
+- **`/send` request shape:** `text` in a JSON body, `channel` and `private=1` in the query string, so booleans never depend on JSON-bool parsing.
+- **`/wait` timeouts are sent as whole seconds** (`max(1, int(min(poll_chunk, remaining)))`), so the server needs no float parsing. A chunk is not started when under 0.25 s remain, so the total overshoots by less than a second. Socket timeout is chunk + 15 s; all other calls use 30 s.
+- **`wait()` retry policy:** network errors and 5xx pause 1 s and retry until the deadline; 4xx (e.g. unknown token) ends the wait at once with None, since retrying cannot help. A reply with neither messages nor `X-Chat-Timeout` that returns instantly is paced (0.2 s) so the loop never spins. `wait()` with no token returns None immediately.
+- **`chat_wait` tool on timeout** returns the server's last timeout line with its seconds rewritten to the requested total (`(nothing for you in 600s)` rather than the last chunk's length), including the server's status line. If the last attempt failed, the `error: ...` text is returned instead. Non-numeric `timeout_seconds` is an error; out-of-range values are clamped to 1..3600.
+- **Argument leniency:** unknown extra keys are ignored; `channel`/`name` of `""` count as absent; `private` accepts true/"true"/"1"/"yes"; a missing or empty required string (`channel` for join, `text` for send) is `error: <tool> needs the argument '<key>' ...`.
+- **`token_file`** is read at construction (explicit `token` wins), written with mode 0600 on newly issued tokens, and parent dirs are created. Write failures are ignored (in-memory token still works).
+- **Proxies are bypassed for loopback hosts** (`localhost`, `127.0.0.1`, `::1`), so env or system proxy settings cannot break local use. Other hosts use urllib defaults.
+- **`inject_notification`:** a `None` tool content is treated as empty text.
+- **CLI (`main`)** has subcommands `join/send/read/who/leave/wait/tools`, options `--url` (`CHAT_URL`), `--token-file` (`CHAT_TOKEN_FILE`, default `./.agentchat-token`), `--key` (`CHAT_JOIN_KEY`). It returns 1 when the output starts with `error:`; `--help` returns 0.
+
+## Implementation (service layer)
+
+### Storage
+- **`db.Row` row factory:** a tuple subclass that also supports `row["column"]` and `keys()`. The tests compare rows to tuples and also index them by column name; `sqlite3.Row` can't do both.
+- **`db.format_ts` / `db.parse_ts`:** stored timestamps are fixed-width `YYYY-MM-DDTHH:MM:SS.ffffffZ`. That lets the sweeper compare `last_seen_at <= cutoff` as strings in SQL.
+- **One transaction per mutating call** (`with self.conn`), and all validation runs before the first write. A rejected call leaves no rows behind.
+- **Unread queries use `memberships CROSS JOIN events`.** This pins memberships as the outer loop, so each channel is an `events_channel_seq` range scan over events after the cursor. `read`, `pending`, `inbox` and `unread_counts` never scan older history.
+
+### Cursors
+- **When nothing is left unread, `read`, catch-up and `inbox` move their cursor to the current head**, not just to the last returned event. Users can't see the difference: every event in between is own or invisible. Later scans then skip a sender's own backlog. A truncated batch still stops at the last returned event, so nothing is skipped.
+- **Rejoin cursors** are set to the channel's max seq, read before the new `join` event is inserted.
+
+### Join
+- **Check order for a token-less join:** join key, then channel, then name, then name in use. Checking the key first means a caller who hasn't been admitted learns nothing else.
+- **Idempotent-join catch-up covers all of the caller's active channels**, like send catch-up. It uses the same `read` logic, with limit `catchup_limit`.
+- **A reclaim keeps the stored display name** (reclaiming `alice` as `ALICE` stays `alice`), so a name never changes without a `rename` event. A reclaim also sets `last_seen_at = now`, otherwise the next sweep would time out the reclaimed user straight away.
+- **A reclaimed user's other `timeout` memberships stay `timeout`.** They come back, with `is back`, on the next authenticated request (`touch`), as for any timed-out user.
+- **The name-in-use hint** truncates the name to 22 characters before adding `-2`, so the suggestion is always a valid name.
+
+### Send / mentions
+- **Mentioning yourself makes you a target.** It counts as the valid mention a private message needs, but it is never a notification, because it is your own event.
+- **`@here`, `@everyone` and other reserved words are unknown mentions** (listed in the `note:` line). Only `@all` is special.
+- **`Event.mentions` order:** target names in order of first appearance as `@name` in the text. Targets renamed since go last, alphabetically.
+
+### Other operations
+- **`rename` to your exact current name is a no-op**: no events, no change.
+- **`inbox.unread` covers the same channels as the request.** With `channel=`, only that channel is counted.
+- **`pending`, `read` and `inbox` with a named channel the user is not active in** raise 403, like the other endpoints.
+- **`events_since` clamps `limit` to 1..500**, keeping the oldest events, so a client can page on from the last `id`.
+- **`presence_of`** returns one entry per active channel, sorted by channel, and `[]` for an unknown user id.
+
+### Error texts chosen (400 unless noted)
+- **Names and channels:**
+  - `name required` — `add name=<name>`
+  - `invalid name "x"` — `use 1-24 letters, digits, - or _, starting with a letter or digit`
+  - `name "all" is reserved` — `pick another name`
+  - `channel required` — `add channel=<name>`
+  - `invalid channel "x"` — `use 1-32 lowercase letters, digits, - or _, starting with a letter or digit`
+- **Messages:**
+  - `empty message` — `send some text`
+  - `private messages can't use @all` — `address people with @name instead`
+- **Channel defaulting:**
+  - `you are not in any channel` — `POST /join -d channel=<name> first`. For `leave` the hint is `nothing to leave`.
+  - Ambiguous `leave`: `you are in #a, #b` — `add channel=<name>, or channel=* to leave all`.
+
+## Implementation (HTTP layer)
+
+### Parameters and bodies
+- **Precedence is JSON body > form body > query string** for every parameter. A JSON `null` or a blank string counts as absent, so `channel=` means "default channel".
+- **The body kind comes from `Content-Type` only.**
+  - `application/json` (or `+json`) must be a JSON object, else 400 `invalid JSON body`.
+  - Form-urlencoded bodies are parsed with `parse_qsl`.
+  - `multipart/*` gets 400 (no python-multipart dependency).
+  - Anything else is raw.
+  - There is no JSON sniffing, so a message that happens to look like JSON is posted as typed.
+- **`/send`, raw text:** a form-labelled body without a `text` key is raw text, and its pseudo-fields are ignored entirely. A heredoc line such as `channel=ops is down` therefore never turns into a `channel` parameter.
+- **`/send`, JSON text:** a JSON body without `text` falls back to the query `text`. A non-string JSON `text` is posted JSON-encoded.
+- **`/send`, encoding:** a raw body must be UTF-8, else 400 `message is not valid UTF-8`.
+- **Body cap:** a request body over `max(1 MiB, 8 × CHAT_MAX_MESSAGE)` bytes gets 413 `request body too large`. This is checked before the service's character limit, so huge bodies are never buffered.
+- **Invalid parameter values are 400 with a fix.**
+  - Booleans: `invalid private "maybe"` — `use private=1 or private=0`. JSON `true`/`false` are accepted.
+  - Integers: `use a whole number`.
+  - `/wait` `timeout` is a float, clamped to `[0, CHAT_MAX_WAIT]`, and the timeout line shows the clamped value.
+- **Auth:** the header wins over `?token=`. A bare `Authorization: <token>` without the `Bearer` scheme is accepted.
+
+### Endpoints
+- **`/join` with a valid token** touches the user (and publishes any `is back` events) before joining.
+- **Rate limit:**
+  - It is checked after auth and parameter parsing, just before `service.send`.
+  - If the service then rejects the message (empty, too long, private rules), the hit is refunded (`RateLimiter.refund`), so only posted messages count.
+  - The 429 text says "messages/minute" even when the `rate_window` test knob is changed.
+- **`/wait` disconnects, detection:** a watcher task awaits `request.receive()` until `http.disconnect`. It then sets a stop event and calls `Hub.notify()`. `Hub.wait` gained an optional `stop: asyncio.Event` for this.
+- **`/wait` disconnects, no sweeper gap:** `Hub.wait` is awaited directly in the handler, not in a separate task. Nothing awaits between it dropping the `waiting` counter and the handler's `touch`, so the sweeper can never see the user as neither waiting nor recently active.
+- **`/wait` disconnects, abandoned waits:** they return 499 to nobody, without touching or reading. After a wake, `request.is_disconnected()` is checked again before reading.
+- **`/wait` during shutdown** returns 503 `server is shutting down — call /wait again in a few seconds`. The client already retries 5xx. In practice uvicorn cancels open requests after its graceful timeout first.
+- **Unknown paths and methods:**
+  - 404 is `error: unknown path /x — GET <base>/manual lists the endpoints`.
+  - 405 is `error: GET is not allowed on /send — use POST /send, e.g. curl -s <base>/send ...`, with an `Allow` header.
+  - Any other `HTTPException` and unhandled errors (500) use the same `error:` format instead of FastAPI's `{"detail": ...}`.
+- **Errors are always one line:** control characters in an error text (for example a newline echoed from an invalid name) are escaped as `\n`.
+- **Static files** (`manual.txt`, `ui.html`, `client.py`) are read on every request, not cached, so edits show up without a restart. `/agentchat.py` is served as `text/x-python; charset=utf-8`.
+
+### SSE and hub
+- **Subscribe before replaying.**
+  - The stream subscribes first, then replays `events_since` in pages of 500.
+  - Live events with a seq at or below the last replayed one are dropped as duplicates.
+  - No other ordering is assumed.
+- **Resume cursor:**
+  - The `Last-Event-ID` header wins over `?since=`, because EventSource resends the header on reconnect while the URL keeps the original `since`.
+  - A non-numeric `Last-Event-ID` is ignored. A non-numeric `since` is a 400.
+- **Pings:** each ping also checks `request.is_disconnected()`, as a fallback to Starlette's disconnect listener.
+- **Closing a stream counts as activity, like the end of a `/wait`.** The user is touched before unsubscribing, so a browser that reconnects isn't timed out in the gap.
+- **Delivery follows membership at publish time.** `Hub.publish` queues an event for subscribers who are active members of its channel, and the stream filters again with `service.view` before sending. As a result, the leaver's own stream doesn't receive their `leave` event.
+- **Queues and presence frames:** SSE queues are unbounded at this scale. Presence frames are broadcast on every 0↔1 counter transition, even when the displayed status doesn't change.
