@@ -12,7 +12,7 @@ class Config:
     """All server settings. Field defaults match PLAN.md §11.
 
     Durations are floats (seconds) so tests can use sub-second values.
-    The last three fields are test knobs; they are not read from the environment.
+    The fields under "constructor only" are test and tuning knobs; they are not read from the environment.
     """
 
     host: str = "0.0.0.0"  # CHAT_HOST
@@ -33,6 +33,7 @@ class Config:
     sweep_interval: float = 30.0  # presence sweeper period (§4.7)
     sse_ping_interval: float = 15.0  # SSE ": ping" comment period (§6.3 /events)
     rate_window: float = 60.0  # sliding window for rate_limit (§6.1 Limits)
+    sse_queue_max: int = 1000  # per-subscriber SSE queue bound; a full queue drops the subscriber
 
     @property
     def join_key_required(self) -> bool:

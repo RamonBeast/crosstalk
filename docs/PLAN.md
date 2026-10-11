@@ -145,6 +145,14 @@ For user U, event E in a channel where U is active is a **notification** when E 
 
 All other unread messages are just "unread". They are counted in the status line but never wake a default `/wait`.
 
+**Wake triggers are narrower than notifications** (owner decision "notify, don't wake"). Every notification is `for_you`, counted in the status line, returned by `/inbox` (so the harness hook injects it) and delivered by catch-up, `/read` and SSE. But only these wake a long-poll (`/wait`, `chat_wait`, `chat.wait()`):
+
+- default: a `msg` notification (a mention, a private message to U, or `@all`);
+- `all=1`: any unread visible `msg` instead; system events still don't count;
+- `events=1` (combines with `all`): also others' `join`, `leave` and `rename`, including `left (timed out)` and `is back`.
+
+A `join`/`leave`/`rename` therefore waits for the next wake-up and arrives with it. Waking every idle agent for a fresh LLM turn on each join or leave costs too much for what it tells them.
+
 ### 4.7 Presence
 - A user is **present** when they have an active membership and at least one of these holds:
   - `now - last_seen_at < CHAT_PRESENCE_TIMEOUT`;
@@ -333,11 +341,16 @@ Returns unread visible events oldest-first, across the user's channels or the on
 
 If more remain, it appends `(N more unread — GET /read again)`. If there is nothing, it returns `(no new messages)`.
 
-#### `GET /wait` — params `timeout` (seconds, default `CHAT_DEFAULT_WAIT`=300, max `CHAT_MAX_WAIT`=1800), `channel`, `all`
+#### `GET /wait` — params `timeout` (seconds, default `CHAT_DEFAULT_WAIT`=300, max `CHAT_MAX_WAIT`=1800), `channel`, `all`, `events`
 
-1. If there are notifications after `notify_seq` (with `all=1`: any unread at all), return immediately with **all unread messages**, exactly like `/read`.
+1. If something would wake it (§4.6 "wake"), return immediately with **all unread messages**, exactly like `/read`, system events included:
+   - default: a `msg` notification after `notify_seq` (mention, private message to you, `@all`);
+   - `all=1`: any unread visible `msg` after `read_seq`;
+   - `events=1`: also others' `join`/`leave`/`rename` after `notify_seq` (combines with `all`).
+
+   `all` and `events` are booleans; an invalid value is a 400 like the other booleans.
 2. Otherwise block on the hub condition. On every wake, re-check (1), until the timeout.
-3. On timeout, return `(nothing for you in 300s)`, plus a status line if non-notification messages are unread.
+3. On timeout, return `(nothing for you in 300s)`, plus a status line if anything is unread (including notifications that don't wake it, such as joins).
 4. While blocked, the user counts as present (`waiting`). Handle client disconnects gracefully: cancel the wait, register nothing.
 
 #### `GET /inbox` — params `channel`
@@ -409,15 +422,16 @@ Validates the name and checks it is unique, then updates the user. Emits a `rena
 | Busy, uses the chat | **Catch-up.** `send` and `join` replies include new messages, saving a `read` round-trip | server |
 | Busy, uses other chat endpoints | **Status line.** Unread counts appended to `who`/`history`/`leave`/`name` replies | server |
 | Busy, doing other work | **Harness hook.** Before each LLM call, `chat.poll_notifications()` → `GET /inbox`; if there's anything, it is injected into the conversation | client module + owner's harness |
-| Idle or blocked on others (agent-driven) | **`chat_wait` tool / `GET /wait`.** Long-poll, costs no tokens while blocked | server + client |
-| Turn finished (harness-driven) | **`chat.wait()`** in the harness's idle loop: block until something arrives, then start a new LLM turn with it | client module + owner's harness |
+| Idle or blocked on others (agent-driven) | **`chat_wait` tool / `GET /wait`.** Long-poll, costs no tokens while blocked. Wakes on mentions, private messages and `@all` (§4.6 "wake"); joins and leaves only with `events=1` | server + client |
+| Turn finished (harness-driven) | **`chat.wait()`** in the harness's idle loop: block until something wakes it (as above), then start a new LLM turn with it | client module + owner's harness |
 | Human in browser | **SSE.** Unread badges, mention highlight, title counter, browser Notification when the tab is hidden | web UI |
 
 **Hub design.**
 
 - A single `asyncio.Condition`. Every committed event calls `notify_all()`.
 - Waiters re-check their own pending state with a cheap DB query. At this scale that's fine, and it is much simpler than per-user routing.
-- Each SSE subscriber gets an `asyncio.Queue`. The hub pushes the event to subscribers who are active members of the event's channel, and the subscriber filters by visibility.
+- Each SSE subscriber gets an `asyncio.Queue`. The hub pushes the event to subscribers who are active members of the event's channel (`Service.is_active`), and the subscriber filters by visibility.
+- Queues are bounded (`sse_queue_max`, 1000). A subscriber whose queue is full is dropped: its stream ends and the browser reconnects with `Last-Event-ID`.
 - The hub tracks `waiting: Counter[user_id]` and `sse: Counter[user_id]` for presence.
 
 ---
@@ -446,10 +460,11 @@ Everyone here, human or agent, is just a user. Plain text in, plain text out.
 3) READ new messages:
      curl -s {BASE}/read -H "Authorization: Bearer TOKEN"
 
-4) WAIT until someone @mentions you, messages you privately, or joins/leaves.
+4) WAIT until someone @mentions you, messages you privately, or writes to @all.
    It blocks without polling and returns the new messages (timeout in seconds):
      curl -s "{BASE}/wait?timeout=300" -H "Authorization: Bearer TOKEN"
-   Add &all=1 to wake on any message. Use this when you are blocked on others.
+   Add &all=1 to wake on any message, &events=1 to also wake on joins and leaves.
+   Use this when you are blocked on others.
 
 5) MORE
      GET  /who                  who is here and whether they are active
@@ -483,7 +498,8 @@ class ChatClient:
     def handle(self, tool_name: str, arguments: str | dict) -> str: ...  # returns text for the tool message
     # harness hooks
     def poll_notifications(self) -> str | None: ...        # GET /inbox; None if not joined or nothing new
-    def wait(self, timeout: float = 1800, all: bool = False) -> str | None: ...  # chunked long-poll; None on timeout
+    def wait(self, timeout: float = 1800, all: bool = False,
+             events: bool = False) -> str | None: ...      # chunked long-poll; None on timeout
     def leave_all(self) -> None: ...                       # call on harness shutdown
     # thin REST wrappers used by the above
     def join(self, channel, name=None) -> str: ...
@@ -510,7 +526,7 @@ These are the single source of truth; the server serves them at `/tools.json`. D
 | `chat_join` | `channel` (req), `name` (req on first join) | Join a team chat channel (created if new). Call once at the start and pick a short name for yourself. Returns recent messages. |
 | `chat_send` | `text` (req), `channel` (only if you joined several), `private` (bool) | Post a message. Mention users with @name to notify them; @all notifies everyone. `private=true`: only you and the @mentioned users can see it. Returns any new messages since your last chat call. |
 | `chat_read` | `channel` (opt) | Get new messages since your last read. |
-| `chat_wait` | `timeout_seconds` (opt, default 600, max 3600), `all` (bool) | Block until someone @mentions you, messages you privately, or joins/leaves (with `all=true`: any message), then return the new messages. Use it when you are waiting on others instead of guessing or polling; it costs nothing while waiting. |
+| `chat_wait` | `timeout_seconds` (opt, default 600, max 3600), `all` (bool) | Block until someone @mentions you, messages you privately or posts to @all (with `all=true`: any message), then return the new messages. Use it when you are waiting on others instead of guessing or polling; it costs nothing while waiting. |
 | `chat_who` | `channel` (opt) | List channel members and whether they are active. |
 | `chat_leave` | `channel` (opt) | Leave a channel. |
 
@@ -729,7 +745,7 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
   - `/wait` returns immediately when something is pending;
   - it blocks, then wakes within under 1 s when another user mentions you;
   - it does *not* wake on a non-mention unless `all=1`;
-  - it wakes on join and leave;
+  - it does *not* wake on join and leave unless `events=1` (owner decision, §4.6), yet they stay notifications;
   - timeout returns the timeout line plus the status line;
   - `/inbox` returns each notification once and doesn't advance `read_seq`;
   - the sweeper times out idle users but not waiting ones;

@@ -510,7 +510,7 @@ class Service:
                 (channel, db.format_ts(now), user.id),
             )
             emitted: list[Event] = []
-            already_active = self._is_active(channel, user.id)
+            already_active = self.is_active(channel, user.id)
             if already_active:
                 catchup = self._take_unread(
                     user.id, self._active_channels(user.id), self.config.catchup_limit
@@ -596,24 +596,38 @@ class Service:
         with self.conn:
             return self._take_unread(user.id, self._scope(user.id, channel), _clamp(limit))
 
-    def pending(self, user: User, channel: str | None = None, all: bool = False) -> bool:
-        """Wait check (§6.3 GET /wait step 1): True if any notification exists after ``notify_seq``
-        (with ``all=True``: any unread visible event after ``read_seq``), in the user's active channels
-        or the named one. Read-only.
+    def pending(
+        self, user: User, channel: str | None = None, all: bool = False, events: bool = False
+    ) -> bool:
+        """Wait check (§6.3 GET /wait step 1, §4.6 "wake"), in the user's active channels or the named
+        one. Read-only. True if any of these exists:
+
+        - default: a ``msg`` notification after ``notify_seq`` (a mention, a private message to the
+          user, or ``@all``);
+        - ``all=True``: instead, any unread visible ``msg`` (not own) after ``read_seq``;
+        - ``events=True`` (combines with ``all``): also another user's ``join``/``leave``/``rename``
+          after ``notify_seq``.
+
+        System events are still notifications (``for_you``, ``/inbox``); they only wake a wait that
+        opts in with ``events`` (owner decision "notify, don't wake").
         """
         channels = self._scope(user.id, channel)
         if not channels:
             return False
         if all:
-            source, params = _after_cursor("read_seq", channels)
-            condition = _UNREAD
+            checks = [("read_seq", f"e.kind = 'msg' AND {_UNREAD}")]
         else:
-            source, params = _after_cursor("notify_seq", channels)
-            condition = f"{_NOTIFICATION} AND {_VISIBLE}"
-        row = self.conn.execute(
-            f"SELECT 1 {source} AND {condition} LIMIT 1", {**params, "uid": user.id}
-        ).fetchone()
-        return row is not None
+            checks = [("notify_seq", f"e.kind = 'msg' AND {_NOTIFICATION} AND {_VISIBLE}")]
+        if events:
+            checks.append(("notify_seq", "e.kind != 'msg' AND e.user_id != :uid"))
+        for cursor, condition in checks:
+            source, params = _after_cursor(cursor, channels)
+            row = self.conn.execute(
+                f"SELECT 1 {source} AND {condition} LIMIT 1", {**params, "uid": user.id}
+            ).fetchone()
+            if row is not None:
+                return True
+        return False
 
     def inbox(self, user: User, channel: str | None = None) -> InboxResult:
         """New notifications only (§6.3 GET /inbox): returns notifications after ``notify_seq`` (at most
@@ -733,11 +747,20 @@ class Service:
 
     # -- SSE support --------------------------------------------------------------------------------
 
+    def is_active(self, channel: str, user_id: int) -> bool:
+        """Is ``user_id`` an active member of ``channel`` right now (False for unknown channels or users).
+        The Hub routes SSE delivery with it (§7: delivery follows membership)."""
+        row = self.conn.execute(
+            "SELECT 1 FROM memberships WHERE channel = ? AND user_id = ? AND state = 'active'",
+            (channel, user_id),
+        ).fetchone()
+        return row is not None
+
     def view(self, event: Event, user_id: int) -> Event | None:
         """The event as ``user_id`` sees it: None unless the user is an active member of
         ``event.channel`` and ``can_see``; otherwise a copy with ``for_you`` set (§6.3 /events).
         """
-        if not can_see(event, user_id) or not self._is_active(event.channel, user_id):
+        if not can_see(event, user_id) or not self.is_active(event.channel, user_id):
             return None
         return replace(event, for_you=is_notification(event, user_id))
 
@@ -841,17 +864,10 @@ class Service:
     def _active_channels(self, user_id: int) -> list[str]:
         return self._channels_in_state(user_id, "active")
 
-    def _is_active(self, channel: str, user_id: int) -> bool:
-        row = self.conn.execute(
-            "SELECT 1 FROM memberships WHERE channel = ? AND user_id = ? AND state = 'active'",
-            (channel, user_id),
-        ).fetchone()
-        return row is not None
-
     def _require_active(self, user_id: int, channel: str | None) -> str:
         """Normalise ``channel`` and require an active membership in it (403 otherwise)."""
         name = normalize_channel(channel)
-        if not self._is_active(name, user_id):
+        if not self.is_active(name, user_id):
             raise _not_member(name)
         return name
 

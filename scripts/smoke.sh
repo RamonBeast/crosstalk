@@ -64,7 +64,7 @@ if [ -n "$TB" ]; then pass "$B joins #$CH and gets a token"; else fail "$B joins
 check "$B's join lists $A as a member" "$out" "$A ("
 
 # --- A waits in the background, B mentions A -----------------------------------------------------------
-get "$TA" /read >/dev/null  # B's join is itself a notification for A; drain it so /wait really blocks
+get "$TA" /read >/dev/null  # drain B's join so the wait output holds only the mention (joins no longer wake /wait)
 get "$TA" "/wait?timeout=20" >"$TMP/wait.out" 2>&1 &
 WAIT_PID=$!
 waiting=""

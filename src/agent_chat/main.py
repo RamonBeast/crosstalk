@@ -445,18 +445,22 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
 
     @app.get("/wait")
     async def wait(request: Request) -> Response:
-        """Long-poll until a notification arrives, then behave like /read (§6.3)."""
+        """Long-poll until something wakes it (§6.3, §4.6 "wake"), then behave like /read: a mention,
+        private message or @all by default; any message with ``all``; others' join/leave/rename too with
+        ``events``."""
         service, hub = service_of(request), hub_of(request)
         user = await authenticate(request)
         params = await parse_params(request, config)
-        channel, all_ = params.string("channel"), params.flag("all")
+        channel, all_, events_ = params.string("channel"), params.flag("all"), params.flag("events")
         timeout = min(max(params.number("timeout", config.default_wait), 0.0), config.max_wait)
 
-        if not service.pending(user, channel, all_):
+        if not service.pending(user, channel, all_, events_):
             stop = asyncio.Event()
             watcher = asyncio.create_task(watch_disconnect(request, stop, hub))
             try:
-                woke = await hub.wait(user, channel=channel, all=all_, timeout=timeout, stop=stop)
+                woke = await hub.wait(
+                    user, channel=channel, all=all_, events=events_, timeout=timeout, stop=stop
+                )
             finally:
                 watcher.cancel()
             # hub.wait has just dropped the "waiting" counter; touch before anything can await, so the

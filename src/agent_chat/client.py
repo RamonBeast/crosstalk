@@ -106,7 +106,7 @@ TOOLS: list[dict] = [
         "function": {
             "name": "chat_wait",
             "description": (
-                "Block until someone @mentions you, messages you privately, or joins/leaves (with "
+                "Block until someone @mentions you, messages you privately or posts to @all (with "
                 "all=true: any message), then return the new messages. Use it when you are waiting on "
                 "others instead of guessing or polling; it costs nothing while waiting."
             ),
@@ -238,8 +238,9 @@ class ChatClient:
     - ``token``: reuse an existing token; ``token_file``: read the token from this file if it exists, and
       write newly issued tokens to it; ``join_key``: sent as ``key`` on token-less joins.
     - ``poll_chunk``: max seconds per server ``/wait`` call; ``wait`` loops over chunks (§9 "Behaviour").
-    - Every call uses text responses except ``join`` (JSON, to capture the token) — the returned text
-      is what the server would print for curl users.
+    - Every call uses text responses, so the returned text is what the server would print for curl
+      users. ``join`` captures a newly issued token from the ``X-Chat-Token`` header and strips the
+      ``token:`` line from its reply.
     """
 
     def __init__(
@@ -354,15 +355,20 @@ class ChatClient:
             return None
         return body
 
-    def wait(self, timeout: float = 1800, all: bool = False) -> str | None:
+    def wait(self, timeout: float = 1800, all: bool = False, events: bool = False) -> str | None:
         """Chunked long-poll: ``GET /wait?timeout=<min(poll_chunk, remaining)>`` until something arrives
-        or ``timeout`` seconds pass. Returns the new messages text, or None on timeout."""
+        or ``timeout`` seconds pass. Returns the new messages text, or None on timeout.
+
+        Wakes on a mention, a private message or ``@all``; with ``all`` on any message; with ``events``
+        also on others' joins, leaves and renames (they are still delivered with the next wake-up)."""
         if not self.token:
             return None
-        messages, _timeout_text, _error = self._wait(timeout, all)
+        messages, _timeout_text, _error = self._wait(timeout, all, events)
         return messages
 
-    def _wait(self, timeout: float, all_: bool) -> tuple[str | None, str | None, str | None]:
+    def _wait(
+        self, timeout: float, all_: bool, events: bool = False
+    ) -> tuple[str | None, str | None, str | None]:
         """Returns ``(messages, last_timeout_text, last_error)``; ``messages`` set means "something arrived".
 
         Network errors and 5xx are retried (after a pause) until the deadline, 4xx end the wait at once.
@@ -381,6 +387,8 @@ class ChatClient:
             query = {"timeout": str(chunk)}
             if all_:
                 query["all"] = "1"
+            if events:
+                query["events"] = "1"
             started = time.monotonic()
             try:
                 resp = self._request("GET", "/wait", query=query, timeout=chunk + WAIT_MARGIN)
@@ -576,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("wait", help="block until something is addressed to you")
     p.add_argument("--timeout", type=float, default=300)
     p.add_argument("--all", action="store_true", help="wake on any message")
+    p.add_argument("--events", action="store_true", help="also wake on joins, leaves and renames")
     sub.add_parser("tools", help="print the OpenAI-format tool schemas as JSON")
     try:
         args = parser.parse_args(argv)
@@ -595,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "leave":
         out = chat._leave(args.channel)
     else:
-        out = chat.wait(args.timeout, args.all) or "(nothing for you)"
+        out = chat.wait(args.timeout, args.all, args.events) or "(nothing for you)"
     print(out)
     return 1 if out.startswith("error:") else 0
 

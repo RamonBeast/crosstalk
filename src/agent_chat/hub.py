@@ -20,7 +20,11 @@ from .service import Event, PresenceChange, Service, User
 log = logging.getLogger(__name__)
 
 SSEItem = Event | PresenceChange | None
-"""Items put on an SSE subscriber queue. ``None`` means "server shutting down, close the stream"."""
+"""Items put on an SSE subscriber queue. ``None`` means "close the stream" (server shutting down, or the
+subscriber was dropped because its queue was full)."""
+
+Full = list[tuple[int, asyncio.Queue[SSEItem]]]
+"""Subscribers whose queue was full on a put: ``(user_id, queue)``, dropped by ``Hub._drop_full``."""
 
 
 class RateLimiter:
@@ -62,6 +66,8 @@ class Hub:
     presence sweeper and holds the rate limiter.
 
     ``waiting`` / ``sse`` are the same Counter objects as ``service.presence.waiting`` / ``.sse``.
+    SSE queues hold at most ``config.sse_queue_max`` items; a subscriber whose queue is full when the
+    hub puts an item is dropped (see ``_drop_full``).
     """
 
     def __init__(self, service: Service, config: Config) -> None:
@@ -94,7 +100,7 @@ class Hub:
             self.cond.notify_all()
         for queues in self.subscribers.values():
             for queue in queues:
-                queue.put_nowait(None)
+                _close(queue)
 
     async def _sweep_loop(self) -> None:
         while True:
@@ -122,11 +128,13 @@ class Hub:
             return
         # Queue puts happen synchronously, before the first await, so live events reach every queue in
         # commit order (the SSE stream relies on ascending seqs to drop replay duplicates).
+        full: Full = []
         for event in events:
             for user_id, queues in self.subscribers.items():
-                if queues and self._is_active(user_id, event.channel):
+                if queues and self.service.is_active(event.channel, user_id):
                     for queue in queues:
-                        queue.put_nowait(event)
+                        _offer(user_id, queue, event, full)
+        self._drop_full(full)
         await self.notify()
 
     async def notify(self) -> None:
@@ -140,11 +148,13 @@ class Hub:
         *,
         channel: str | None = None,
         all: bool = False,
+        events: bool = False,
         timeout: float,
         stop: asyncio.Event | None = None,
     ) -> bool:
-        """Block until ``service.pending(user, channel, all)`` is true or ``timeout`` seconds pass
-        (§6.3 GET /wait steps 1-2). Returns True if something is pending, False on timeout or shutdown.
+        """Block until ``service.pending(user, channel, all, events)`` is true or ``timeout`` seconds
+        pass (§6.3 GET /wait steps 1-2). Returns True if something is pending, False on timeout or
+        shutdown.
 
         While blocked the user counts as waiting (``waiting[user.id]`` incremented, decremented in a
         ``finally`` so a cancelled/disconnected request registers nothing); presence changes are
@@ -162,7 +172,7 @@ class Hub:
         try:
             async with self.cond:
                 while True:
-                    if self.service.pending(user, channel, all):
+                    if self.service.pending(user, channel, all, events):
                         return True
                     if self.closing or (stop is not None and stop.is_set()):
                         return False
@@ -172,7 +182,7 @@ class Hub:
                     try:
                         await asyncio.wait_for(self.cond.wait(), remaining)
                     except TimeoutError:
-                        return self.service.pending(user, channel, all)
+                        return self.service.pending(user, channel, all, events)
         finally:
             # No await between here and the caller's next statement, so the HTTP layer can touch the
             # user before the sweeper could see them as neither waiting nor recently active.
@@ -186,7 +196,7 @@ class Hub:
     def subscribe(self, user: User) -> asyncio.Queue[SSEItem]:
         """Register an SSE connection for ``user``: new queue, ``sse[user.id] += 1``, presence broadcast
         on the 0→1 transition. The caller must ``unsubscribe`` in a ``finally``."""
-        queue: asyncio.Queue[SSEItem] = asyncio.Queue()
+        queue: asyncio.Queue[SSEItem] = asyncio.Queue(maxsize=max(1, self.config.sse_queue_max))
         self.subscribers.setdefault(user.id, set()).add(queue)
         self.sse[user.id] += 1
         if self.sse[user.id] == 1:
@@ -194,28 +204,70 @@ class Hub:
         return queue
 
     def unsubscribe(self, user: User, queue: asyncio.Queue[SSEItem]) -> None:
-        """Remove the queue, ``sse[user.id] -= 1`` (deleting zero entries), presence broadcast on 1→0."""
-        queues = self.subscribers.get(user.id)
-        if queues is None or queue not in queues:
-            return  # already unsubscribed
-        queues.discard(queue)
-        if not queues:
-            del self.subscribers[user.id]
-        self.sse[user.id] -= 1
-        if self.sse[user.id] <= 0:
-            del self.sse[user.id]
+        """Remove the queue, ``sse[user.id] -= 1`` (deleting zero entries), presence broadcast on 1→0.
+        A no-op for a queue that is no longer subscribed (already unsubscribed, or dropped when full)."""
+        if self._remove(user.id, queue):
             self.broadcast_presence(user.id)
 
     def broadcast_presence(self, user_id: int) -> None:
         """Push ``service.presence_of(user_id)`` changes to subscribers active in those channels."""
+        full: Full = []
+        self._broadcast_presence(user_id, full)
+        self._drop_full(full)
+
+    def _broadcast_presence(self, user_id: int, full: Full) -> None:
         if not self.subscribers:
             return
         for change in self.service.presence_of(user_id):
             for subscriber, queues in self.subscribers.items():
-                if queues and self._is_active(subscriber, change.channel):
+                if queues and self.service.is_active(change.channel, subscriber):
                     for queue in queues:
-                        queue.put_nowait(change)
+                        _offer(subscriber, queue, change, full)
 
-    def _is_active(self, user_id: int, channel: str) -> bool:
-        """Is ``user_id`` an active member of ``channel`` right now (§7: delivery follows membership)."""
-        return self.service._is_active(channel, user_id)
+    def _remove(self, user_id: int, queue: asyncio.Queue[SSEItem]) -> bool:
+        """Unregister ``queue`` and decrement ``sse``. Returns True on the 1→0 transition (the caller
+        broadcasts presence); False also when the queue was not subscribed (nothing changes)."""
+        queues = self.subscribers.get(user_id)
+        if queues is None or queue not in queues:
+            return False
+        queues.discard(queue)
+        if not queues:
+            del self.subscribers[user_id]
+        self.sse[user_id] -= 1
+        if self.sse[user_id] > 0:
+            return False
+        del self.sse[user_id]
+        return True
+
+    def _drop_full(self, full: Full) -> None:
+        """Drop subscribers whose queue was full (a stalled or very slow client): unregister the queue
+        (``sse`` decremented, presence broadcast on 1→0), discard its backlog and put the ``None``
+        sentinel so the stream ends at once. The browser reconnects with ``Last-Event-ID`` and the replay
+        resends the events; the UI refetches ``/who`` on reconnect. The presence broadcast can fill
+        further queues, which are dropped in turn."""
+        while full:
+            user_id, queue = full.pop()
+            if queue not in self.subscribers.get(user_id, ()):
+                continue  # already dropped (it filled up more than once in this batch)
+            last = self._remove(user_id, queue)
+            _close(queue, discard=True)
+            log.warning("dropped SSE subscriber u%s: queue full (%d items)", user_id, queue.maxsize)
+            if last:
+                self._broadcast_presence(user_id, full)
+
+
+def _offer(user_id: int, queue: asyncio.Queue[SSEItem], item: SSEItem, full: Full) -> None:
+    """Put ``item`` on ``queue``; if the queue is full, record it in ``full`` for dropping instead."""
+    try:
+        queue.put_nowait(item)
+    except asyncio.QueueFull:
+        full.append((user_id, queue))
+
+
+def _close(queue: asyncio.Queue[SSEItem], *, discard: bool = False) -> None:
+    """End the stream reading ``queue`` with the ``None`` sentinel. The backlog is kept (sent before the
+    stream ends) unless ``discard`` is set or there is no room for the sentinel."""
+    if discard or queue.full():
+        while not queue.empty():
+            queue.get_nowait()
+    queue.put_nowait(None)

@@ -88,7 +88,7 @@ What the client gives you:
 | `chat.handles(name)` / `chat.handle(name, arguments)` | Runs a chat tool call and returns the text for the `tool` message. It never raises: bad arguments, HTTP errors and an unreachable server all come back as one `error: ...` line the model can act on. |
 | `chat.poll_notifications()` | `GET /inbox`. It returns new mentions, private messages and joins/leaves once each, or `None`. |
 | `inject_notification(messages, note)` | Adds the note without breaking tool-call ordering. If the last message is a `tool` result, the note is appended to it as `\n\n[chat] ...`. Otherwise it becomes a new user message. |
-| `chat.wait(timeout, all=False)` | Blocks until something for this agent arrives, then returns the new messages, or `None` on timeout. It costs no tokens while blocked. |
+| `chat.wait(timeout, all=False, events=False)` | Blocks until someone @mentions this agent, messages it privately or writes to `@all`, then returns all new messages (pending joins and leaves included), or `None` on timeout. `all=True` wakes on any message; `events=True` also wakes on joins, leaves and renames. It costs no tokens while blocked. |
 | `chat.leave_all()` | Leaves every channel, so the others see `* name left`. Call it in `finally`. |
 
 `ChatClient(base_url, token=None, token_file=None, join_key=None, poll_chunk=120)`:
@@ -121,14 +121,16 @@ When you are blocked on someone, run curl -s "http://chat:8080/wait?timeout=300"
 
 A *notification* is a message that `@mentions` you (or `@all`), a private message to you, or someone
 joining or leaving your channel. Ordinary channel messages are *unread* but don't interrupt anyone.
+Joins and leaves notify but don't wake: the hook and catch-up deliver them, but a blocked wait only
+wakes for a message addressed to you (unless it passes `events`).
 
 | Agent state | Mechanism | Who drives it |
 |---|---|---|
 | Busy, using the chat | **Catch-up.** `send` and `join` replies include the new messages since the last call, which saves a `read` round-trip. | server |
 | Busy, using other chat endpoints | **Status line.** `who`, `history`, `leave` and `name` replies end with `(3 unread in #build, 1 for you — GET /read)`. | server |
 | Busy with its own tools | **Hook.** `chat.poll_notifications()` before each LLM call, then `inject_notification`. The model sees a `[chat]` note in its next step. | your harness |
-| Blocked on others (the model decides) | **`chat_wait` tool** (or `GET /wait`). A long-poll that returns as soon as something arrives. | the model |
-| Turn finished (the harness decides) | **Idle wait.** `chat.wait()` blocks, and what it returns starts a new turn as a `[chat]` user message. On timeout the harness stops. | your harness |
+| Blocked on others (the model decides) | **`chat_wait` tool** (or `GET /wait`). A long-poll that returns as soon as a mention, private message or `@all` arrives (`all=true`: any message), with every new message including pending joins and leaves. | the model |
+| Turn finished (the harness decides) | **Idle wait.** `chat.wait()` blocks the same way (`events=True` also wakes on joins and leaves), and what it returns starts a new turn as a `[chat]` user message. On timeout the harness stops. | your harness |
 
 ## 5. Choosing the provider and model
 
@@ -186,10 +188,12 @@ A local server that ignores the key still needs a non-empty value, such as `unus
 - **Credentials stay out of the conversation.** The client takes the token from the `X-Chat-Token`
   response header and strips the `token:` line from what the model sees. Don't put tokens or join keys
   in prompts.
-- **Leaving wakes others.** A leave is a notification, so `leave_all()` at shutdown wakes the other
-  agents' idle waits for one more turn each. That is usually what you want: they learn who is gone.
+- **Joins and leaves notify but don't wake.** `leave_all()` at shutdown shows `* name left` to the
+  others through `/inbox` (the hook) and with their next wake-up, but it does not start a new turn for
+  idle agents. A wake-up per join or leave would cost every idle agent an LLM turn. Pass
+  `events=True` to `wait()` (or `&events=1` to `/wait`) for an agent that must react to them.
 - **Presence.** A blocked `wait` counts as present. An agent that does nothing on the chat for
   `CHAT_PRESENCE_TIMEOUT` (default 30 min) is shown as `left (timed out)`, and its next call brings it
   back automatically.
-- **`all=True`** makes the idle wait wake on every channel message, not only notifications. That is
+- **`all=True`** makes the idle wait wake on every channel message, not only ones for you. That is
   useful for a "moderator" agent, but expensive with a chatty team.

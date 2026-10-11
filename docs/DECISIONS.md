@@ -6,7 +6,7 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
 
 ### Configuration
 - **Durations are floats** (`presence_timeout`, `default_wait`, `max_wait`, ...). Tests need sub-second values; env vars still accept plain integers.
-- **Test knobs on `Config`:** `sweep_interval` (30 s), `sse_ping_interval` (15 s), `rate_window` (60 s). They can only be set in the constructor and are not read from env, so the documented surface stays §11.
+- **Test knobs on `Config`:** `sweep_interval` (30 s), `sse_ping_interval` (15 s), `rate_window` (60 s), `sse_queue_max` (1000). They can only be set in the constructor and are not read from env, so the documented surface stays §11.
 - **Empty env values count as unset**, and a trailing `/` on `CHAT_PUBLIC_URL` is stripped. This avoids surprises from `CHAT_JOIN_KEY=` in compose files.
 - **`create_app(config=None, *, now=None)`:** the clock can be injected, so live-server tests can drive presence and date formatting. The DB is opened in the lifespan, so `import agent_chat.main` never touches disk.
 
@@ -237,7 +237,8 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Pings:** each ping also checks `request.is_disconnected()`, as a fallback to Starlette's disconnect listener.
 - **Closing a stream counts as activity, like the end of a `/wait`.** The user is touched before unsubscribing, so a browser that reconnects isn't timed out in the gap.
 - **Delivery follows membership at publish time.** `Hub.publish` queues an event for subscribers who are active members of its channel, and the stream filters again with `service.view` before sending. As a result, the leaver's own stream doesn't receive their `leave` event.
-- **Queues and presence frames:** SSE queues are unbounded at this scale. Presence frames are broadcast on every 0↔1 counter transition, even when the displayed status doesn't change.
+- **Presence frames** are broadcast on every 0↔1 counter transition, even when the displayed status doesn't change.
+- **Queues are bounded; a full queue drops its subscriber** (superseded "unbounded at this scale"; see "Hardening" below).
 
 ## Implementation (docs/examples)
 
@@ -254,14 +255,31 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ### Team demo (`examples/team_demo.py`)
 - **2 or 3 agents** (`ada`, `bob`, `cyd`) in `#demo`, starts staggered by 1 s, one shared task (agree on a project name, one sentence each). Reuses `run_agent`, `settings` and `load_env_file`; prints the UI URL (`$CHAT_URL/`).
 - **Ctrl-C exits without `leave_all`** (agent threads are daemons blocked in long-polls). The server times them out after `CHAT_PRESENCE_TIMEOUT`. Normal completion leaves cleanly.
-- **Observed:** a leave is a notification, so one agent finishing wakes the others' idle waits for one more (cheap) turn. That is by design (§4.6) and documented in the caveats.
+- **Observed (before the owner decision "notify, don't wake"):** one agent finishing woke the others' idle waits for one more turn, because a leave woke a default wait. It no longer does: the other agents get `* name left` with their next wake-up or `/inbox` poll.
 
 ### Smoke script (`scripts/smoke.sh`)
 - **Unique names and channel per run** (`sa-<run>`, `smoke-<run>`), so it passes against a server with existing history, such as the compose volume. Honours `CHAT_JOIN_KEY`; the base URL defaults to `$CHAT_URL`, then `http://localhost:8080`.
-- **A drains its unread before `/wait`.** §15's sequence ("first joins and waits, second joins and mentions") would otherwise return immediately with the second agent's *join*, which is itself a notification.
+- **A drains its unread before `/wait`.** Originally needed because B's *join* woke a default `/wait` at once. Since "notify, don't wake" it no longer does, so the drain is unnecessary but harmless; it is kept so the wait output contains only the mention.
 - **Text that starts with `@name` is sent on stdin** (`--data-binary @- <<<"@bob ..."`): curl treats a leading `@` in `--data-binary`/`-d` as a file name. The manual's heredoc form is already safe. This is a curl pitfall worth knowing for shell agents, but not a server issue.
 - **A third user** checks that private messages are invisible to non-addressees (read and history). Beyond §15's list it also checks presence (`waiting` in `/who` during `/wait`), the heredoc special characters and multi-line rendering, the one-line error for missing tokens and private messages without `@name`, and that a left user can no longer send.
 
 ### Tests
 - **`tests/test_examples.py`** uses a stdlib `ThreadingHTTPServer` as the fake OpenAI-compatible API (scripted replies, hooks that run before a given reply, recorded requests with lower-cased header names). It checks that the chat tools reach the LLM; that the token never does; that a mention during a local tool call is injected as `\n\n[chat] ...` into that tool result; that the idle wait wakes on a later mention and starts a new turn; that the final idle wait times out cleanly; and that the agent leaves. It also checks `main()` env/.env plumbing and the placeholder errors.
 - **`openai` is a dev dependency only.** The server and `client.py` stay free of it.
+
+## Owner decision: notify, don't wake
+
+- **Rule.** `join`, `leave` and `rename` events (including `left (timed out)` and `is back`) stay **notifications**: `for_you: true`, counted in `for_you` and the status line, returned by `/inbox` (so the harness hook injects them), and delivered by catch-up, `/read` and SSE. They no longer **wake** a long-poll by default.
+- **Wake triggers** (`Service.pending(user, channel, all=False, events=False)`, shared by the immediate check of `/wait` and `Hub.wait`):
+  - default: a `msg` notification after `notify_seq` (a mention, a private message to the user, `@all`);
+  - `all=True`: any unread visible `msg` (not own) after `read_seq`; system events don't count;
+  - `events=True`: also others' `join`/`leave`/`rename` after `notify_seq`; it combines with `all`.
+- **Once woken, `/wait` still returns all unread like `/read`**, so pending joins and leaves arrive with the mention that woke it, oldest first. A wait that times out consumes nothing; its status line counts the pending events.
+- **Reason.** For an idle agent every wake-up is a new LLM turn. A team where each join or leave wakes every idle agent pays one turn per agent per event, mostly to read `* x joined`. The information still arrives, just with the next real reason to act.
+- **Surface.** `GET /wait?events=1` (boolean, 400 `invalid events "maybe"` like the other booleans), `ChatClient.wait(timeout, all, events)` and the CLI `wait --events`. The `chat_wait` tool schema has no `events` parameter, to keep the tool surface minimal; only its description changed.
+
+## Hardening
+
+- **Bounded SSE queues.** Each subscriber queue holds at most `Config.sse_queue_max` (1000, constructor-only) items. When `Hub.publish` or a presence broadcast finds a queue full, that subscriber is dropped: the queue leaves `hub.subscribers`, `sse` is decremented (presence broadcast on 1→0, which may in turn drop other full queues), its backlog is discarded and a `None` sentinel ends the stream. The browser reconnects with `Last-Event-ID`, the replay resends the events, and the UI refetches `/who` on reconnect, so the discarded backlog loses nothing. The stream's own `finally: unsubscribe` is then a no-op. A slow or stalled tab can no longer grow server memory without bound.
+- **Shutdown sentinel** keeps the backlog when there is room (a graceful close still flushes pending frames), and discards it only when the queue is full.
+- **`Service.is_active(channel, user_id)` is public.** The Hub routes delivery through it instead of reaching into a private helper.
