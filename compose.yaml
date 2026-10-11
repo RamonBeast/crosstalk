@@ -1,0 +1,14 @@
+services:
+  chat:
+    build: .
+    image: agent-chat
+    ports: ["8080:8080"]
+    volumes:
+      - chat-data:/data
+    # environment:
+    #   CHAT_JOIN_KEY: change-me                 # require key=<key> on POST /join
+    #   CHAT_PUBLIC_URL: http://chat.lan:8080    # base URL printed in the manual
+    restart: unless-stopped
+
+volumes:
+  chat-data:

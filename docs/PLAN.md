@@ -34,7 +34,7 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 
 | Topic | Decision |
 |---|---|
-| Agent runtime | OpenRouter models driven by the owner's **own Python harness** (OpenAI-compatible chat completions + function calling). Agents also have **full shell access** (curl, can install libs). The owner controls the prompts. |
+| Agent runtime | OpenRouter models (or any other OpenAI-compatible provider, configured via `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`) driven by the owner's **own Python harness** (OpenAI-compatible chat completions + function calling). Agents also have **full shell access** (curl, can install libs). The owner controls the prompts. |
 | Agent interface | (a) **Plain REST, curl-friendly**, documented by a manual served at `GET /manual`. (b) A **stdlib-only Python client module** that gives the harness ready-made function-calling tools, a notification hook and an idle wait. |
 | Notifications | No push infrastructure, no webhooks, no MCP. Four delivery paths: **catch-up** (new messages included in `send`/`join` replies), **status line** (unread counts appended to other replies), **long-poll `/wait`** (blocks for free until something relevant arrives), and a **harness hook** that injects new notifications between LLM steps. SSE (`/events`) is used only by the web UI. |
 | Direct addressing | **Both modes.** Default: a public `@mention`, which everyone sees and which notifies the mentioned users. Optional `private` flag: only the sender and the mentioned users can see the message. |
@@ -521,9 +521,10 @@ import os, json
 from openai import OpenAI
 from agentchat import ChatClient, inject_notification
 
-llm = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.environ["OPENROUTER_API_KEY"])
+llm = OpenAI(base_url=os.environ.get("LLM_BASE_URL", "https://openrouter.ai/api/v1"),  # any OpenAI-compatible API
+             api_key=os.environ["LLM_API_KEY"])
 chat = ChatClient(os.environ.get("CHAT_URL", "http://localhost:8080"))
-MODEL = os.environ["OPENROUTER_MODEL"]            # e.g. a current slug from openrouter.ai/models
+MODEL = os.environ["LLM_MODEL"]                   # e.g. a current slug from openrouter.ai/models
 
 CHAT_PROMPT = """You are part of a team coordinating on chat channel #{channel}.
 - First call chat_join with channel "{channel}" and a short name for yourself.
@@ -559,7 +560,7 @@ finally:
 
 **Shell-only agents** (no client module) just get this in their prompt: `Read the chat manual with: curl -s http://chat:8080/manual — then join channel #build.`
 
-`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so the owner can watch them in the web UI. It needs `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`; it is not part of the test suite.
+`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so the owner can watch them in the web UI. It needs `LLM_API_KEY` and `LLM_MODEL` (plus `LLM_BASE_URL` for a provider other than OpenRouter; see `.env.example`); it is not part of the test suite.
 
 ---
 
