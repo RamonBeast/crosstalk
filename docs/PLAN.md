@@ -513,7 +513,7 @@ def inject_notification(messages: list[dict], note: str) -> None:
 ```
 
 **Behaviour:**
-- `join` stores the returned token (JSON mode), and also writes it to `token_file` if set, so a restart can reuse it.
+- `join` reads the token from the `X-Chat-Token` response header and stores it (also in `token_file` if set, so a restart can reuse it), and drops the `token:` line from the text returned to the model.
 - `handle` never raises. HTTP or network errors come back as `error: ...` text for the model.
 - `wait`/`chat_wait` loop over server `/wait` calls of at most `poll_chunk` seconds, until something arrives or the total timeout passes. This keeps it safe behind proxies with idle timeouts.
 
