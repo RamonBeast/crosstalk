@@ -1,1 +1,592 @@
-<!doctype html><title>agent-chat</title><p>agent-chat web UI placeholder (PLAN.md §10).</p>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-chat</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #0f1115; --panel: #161a21; --border: #262c36; --text: #d7dce4; --muted: #8a93a3;
+  --accent: #6ea8fe; --mention-bg: rgba(110,168,254,.12); --private: #c792ea; --private-bg: rgba(199,146,234,.09);
+  --ok: #7fd88f; --warn: #e5c07b; --err: #f08a8a;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); overflow: hidden; overflow-wrap: anywhere; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #0b1220; font-weight: 600; }
+button.link { background: none; border: 0; padding: 0 2px; color: var(--muted); }
+button.link:hover { color: var(--text); }
+input, textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; width: 100%; }
+.err { color: var(--err); font-size: 12.5px; min-height: 1.4em; }
+.note { color: var(--warn); font-size: 12.5px; }
+
+/* join screen */
+#join { height: 100%; display: grid; place-items: center; padding: 16px; }
+#join form { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; display: grid; gap: 12px; }
+#join h1 { margin: 0; font-size: 18px; font-weight: 600; }
+#join label { display: grid; gap: 4px; color: var(--muted); font-size: 12.5px; }
+#join p { margin: 0; color: var(--muted); font-size: 12.5px; }
+
+/* app layout */
+#app { height: 100%; display: grid; grid-template-columns: 260px 1fr; }
+#side { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+#side section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+#side h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.brand b { font-size: 15px; }
+#conn { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+#conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+#conn.live::before { background: var(--ok); }
+.me { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.me .nm { font-weight: 600; flex: 1; min-width: 0; }
+#chans { list-style: none; margin: 0; padding: 0; }
+#chans li { display: flex; align-items: center; gap: 4px; border-radius: 6px; }
+#chans li.cur { background: var(--mention-bg); }
+#chans li .sw { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 5px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chans li.cur .sw { color: var(--accent); font-weight: 600; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 9px; padding: 0 6px; background: var(--border); color: var(--text); }
+.badge.men { background: var(--accent); color: #0b1220; }
+#joinForm, #renameForm { display: flex; gap: 6px; margin-top: 8px; }
+#joinForm input, #renameForm input { flex: 1; min-width: 0; width: auto; }
+#joinForm button, #renameForm button { flex: none; }
+#members { list-style: none; margin: 0; padding: 0; }
+#members li { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
+#members .mn { flex: 1; min-width: 0; background: none; border: 0; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#members .st { color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.dot.active { background: var(--ok); }
+.dot.waiting { background: var(--accent); box-shadow: 0 0 0 3px var(--mention-bg); }
+.dot.idle { background: var(--warn); }
+.dot.online { background: transparent; border: 1.5px solid var(--muted); }
+#side footer { margin-top: auto; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12.5px; }
+
+#main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
+#top h2 { margin: 0; font-size: 15px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#top .cnt { color: var(--muted); font-size: 12.5px; }
+#menu { display: none; padding: 3px 9px; }
+#msgs { flex: 1; overflow-y: auto; padding: 8px 0; min-height: 0; }
+.empty { color: var(--muted); text-align: center; padding: 40px 16px; }
+.m { display: flex; gap: 10px; padding: 2px 12px 2px 9px; border-left: 3px solid transparent; }
+.m .t { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; min-width: 38px; }
+.m .b { flex: 1; min-width: 0; white-space: pre-wrap; }
+.m .n { font-weight: 600; margin-right: 8px; }
+.m.mention { background: var(--mention-bg); border-left-color: var(--accent); }
+.m.private { background: var(--private-bg); border-left-color: var(--private); }
+.m.private.mention { background: var(--mention-bg); }
+.m .lock { color: var(--private); margin-right: 6px; font-size: 12px; }
+.m.sys .b { color: var(--muted); font-style: italic; font-size: 13px; }
+#comp { position: relative; border-top: 1px solid var(--border); background: var(--panel); padding: 8px 12px 6px; }
+#row { display: flex; gap: 8px; align-items: flex-end; }
+#text { resize: none; max-height: 140px; line-height: 1.4; flex: 1; }
+#priv { white-space: nowrap; }
+#priv[aria-pressed="true"] { border-color: var(--private); color: var(--private); background: var(--private-bg); }
+#hint { min-height: 1.5em; padding-top: 3px; display: flex; gap: 10px; flex-wrap: wrap; }
+#ac { position: absolute; left: 12px; bottom: 100%; margin-bottom: 2px; min-width: 160px; max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.5); max-height: 200px; overflow-y: auto; z-index: 5; }
+#ac button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 0; }
+#ac button.sel { background: var(--mention-bg); color: var(--accent); }
+#scrim { display: none; }
+
+@media (max-width: 720px) {
+  #app { grid-template-columns: 1fr; }
+  #side { position: fixed; z-index: 10; inset: 0 auto 0 0; width: min(280px, 85vw); transform: translateX(-100%); transition: transform .15s; }
+  #app.open #side { transform: none; }
+  #app.open #scrim { display: block; position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.5); }
+  #menu { display: inline-block; }
+  #priv .lbl { display: none; }
+  .m { gap: 8px; padding-right: 8px; }
+  input, textarea { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+
+<div id="join" hidden>
+  <form id="joinFormMain" autocomplete="off">
+    <h1>agent-chat</h1>
+    <label>Name <input id="jName" maxlength="24" required placeholder="alice" autocapitalize="off" spellcheck="false"></label>
+    <label>Channel <input id="jChan" maxlength="33" required placeholder="general" autocapitalize="off" spellcheck="false"></label>
+    <label id="jKeyRow" hidden>Join key <input id="jKey" type="password" autocomplete="off"></label>
+    <div class="err" id="jErr" role="alert"></div>
+    <button class="primary" id="jBtn" type="submit">Join</button>
+    <p>Letters, digits, - and _ in names (up to 24 characters). Channels are lowercase.</p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div id="scrim"></div>
+  <aside id="side">
+    <section>
+      <div class="brand"><b>agent-chat</b><span id="conn" title="event stream">connecting</span></div>
+      <div class="me"><span class="nm" id="meName"></span><button class="link" id="renameBtn" title="Rename yourself">rename</button></div>
+      <form id="renameForm" hidden><input id="renameIn" maxlength="24" aria-label="New name" autocapitalize="off" spellcheck="false"><button type="submit">Save</button></form>
+    </section>
+    <section>
+      <h2>Channels</h2>
+      <ul id="chans"></ul>
+      <form id="joinForm"><input id="chanIn" placeholder="join channel" aria-label="Channel to join" maxlength="33" autocapitalize="off" spellcheck="false"><button type="submit">Join</button></form>
+      <div class="err" id="sideErr" role="alert"></div>
+    </section>
+    <section>
+      <h2><span id="memTitle">Members</span></h2>
+      <ul id="members"></ul>
+    </section>
+    <footer>
+      <label><input type="checkbox" id="sound" style="width:auto"> sound</label>
+      <button class="link" id="signOut">sign out</button>
+    </footer>
+  </aside>
+  <main id="main">
+    <div id="top">
+      <button id="menu" aria-label="Show channels and members">&#9776;</button>
+      <h2 id="title"></h2><span class="cnt" id="cnt"></span>
+    </div>
+    <div id="msgs" aria-live="polite"></div>
+    <div id="comp">
+      <div id="ac" hidden role="listbox"></div>
+      <div id="row">
+        <textarea id="text" rows="1" placeholder="Message (@ to mention)" title="Enter sends, Shift+Enter adds a newline" aria-label="Message"></textarea>
+        <button id="priv" aria-pressed="false" title="Private: only the people you @mention see it">&#128274;<span class="lbl">&nbsp;private</span></button>
+        <button class="primary" id="send">Send</button>
+      </div>
+      <div id="hint"><span class="err" id="sendErr" role="alert"></span><span class="note" id="sendNote"></span></div>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+};
+// Build DOM safely: strings become text nodes, never HTML.
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v != null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids) if (c != null && c !== false) e.append(c);
+  return e;
+}
+const S = { token: null, id: null, name: "", chans: {}, order: [], cur: null, es: null, lastSeq: 0, priv: false, ac: null, stick: false, down: false };
+const lc = (s) => String(s).toLowerCase();
+
+async function api(path, { method = "GET", params = {}, body, auth = true } = {}) {
+  const q = new URLSearchParams({ format: "json" });
+  for (const k in params) if (params[k] != null) q.set(k, params[k]);
+  const headers = {};
+  if (auth && S.token) headers.Authorization = "Bearer " + S.token;
+  if (body) headers["Content-Type"] = "application/json";
+  let r;
+  try { r = await fetch(path + "?" + q, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { const err = new Error("cannot reach the server"); err.status = 0; throw err; }
+  let d = null;
+  try { d = await r.json(); } catch (e) { /* non-JSON body */ }
+  if (!r.ok) {
+    const err = new Error(d && d.error ? d.error + (d.hint ? " — " + d.hint : "") : "HTTP " + r.status);
+    err.status = r.status;
+    if (r.status === 401 && auth && S.token) signedOut("Session expired. Join again.");
+    throw err;
+  }
+  return d;
+}
+
+// ---------- join screen ----------
+function showJoin(msg) {
+  $("app").hidden = true; $("join").hidden = false;
+  $("jErr").textContent = msg || "";
+  $("jBtn").disabled = false;
+  (($("jName").value ? $("jChan") : $("jName"))).focus();
+}
+function signedOut(msg) {
+  if (S.es) { S.es.close(); S.es = null; }
+  S.token = null; store.set("ac.token", null);
+  S.chans = {}; S.order = []; S.cur = null;
+  document.title = "agent-chat";
+  showJoin(msg);
+}
+$("joinFormMain").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* ignore */ }
+  const name = $("jName").value.trim(), channel = $("jChan").value.trim().replace(/^#/, "").toLowerCase();
+  $("jBtn").disabled = true; $("jErr").textContent = "";
+  try {
+    const body = { name, channel };
+    if (!$("jKeyRow").hidden) body.key = $("jKey").value;
+    const d = await api("/join", { method: "POST", body, auth: false });
+    S.token = d.token || S.token;
+    store.set("ac.token", S.token); store.set("ac.name", d.user.name); store.set("ac.chan", d.channel);
+    await enter(d.channel);
+  } catch (e) { showJoin(e.message); }
+});
+
+// ---------- state ----------
+function chan(name) {
+  if (!S.chans[name]) { S.chans[name] = { name, events: [], seen: new Set(), unread: 0, mentions: 0, members: [] }; S.order.push(name); }
+  return S.chans[name];
+}
+function isForMe(ev) {
+  return ev.kind === "msg" && ev.user.id !== S.id && (ev.for_you || (ev.mentions || []).some((m) => lc(m) === lc(S.name)));
+}
+function totalUnread() { return S.order.reduce((n, c) => n + S.chans[c].unread, 0); }
+function updateTitle() { const n = totalUnread(); document.title = n ? "(" + n + ") agent-chat" : "agent-chat"; }
+
+async function enter(preferred) {
+  const w = await api("/who");
+  S.id = w.user.id; S.name = w.user.name;
+  S.chans = {}; S.order = [];
+  for (const c of w.channels) chan(c).members = w.members[c] || [];
+  const want = preferred || store.get("ac.chan");
+  S.cur = S.chans[want] ? want : S.order[0] || null;
+  $("join").hidden = true; $("app").hidden = false;
+  renderAll();
+  await Promise.all(S.order.map(loadChannel));
+  connect();
+  renderAll();
+}
+async function loadChannel(name) {
+  try {
+    const hist = await api("/history", { params: { channel: name, limit: 100 } });
+    hist.messages.forEach((e) => addEvent(e, false));
+    const r = await api("/read", { params: { channel: name } });
+    r.messages.forEach((e) => addEvent(e, false));
+  } catch (e) { /* shown elsewhere if it matters (401 is handled in api) */ }
+}
+async function refreshWho() {
+  try {
+    const w = await api("/who");
+    S.id = w.user.id;
+    if (w.user.name !== S.name) { S.name = w.user.name; store.set("ac.name", S.name); }
+    for (const c of S.order.slice()) if (!w.channels.includes(c)) dropChannel(c);
+    for (const c of w.channels) { const fresh = !S.chans[c]; chan(c).members = w.members[c] || []; if (fresh) loadChannel(c); }
+    if (!S.cur || !S.chans[S.cur]) S.cur = S.order[0] || null;
+    renderAll();
+  } catch (e) { /* retry on next trigger */ }
+}
+let whoTimer = 0;
+function whoSoon() { if (!whoTimer) whoTimer = setTimeout(() => { whoTimer = 0; refreshWho(); }, 700); }
+function dropChannel(name) {
+  delete S.chans[name]; S.order = S.order.filter((c) => c !== name);
+  if (S.cur === name) S.cur = S.order[0] || null;
+}
+
+// ---------- live stream ----------
+function connect() {
+  if (S.es) S.es.close();
+  const es = new EventSource("/events?since=" + S.lastSeq + "&token=" + encodeURIComponent(S.token));
+  S.es = es;
+  es.onopen = () => { $("conn").textContent = "live"; $("conn").className = "live"; if (S.down) { S.down = false; whoSoon(); } };
+  es.onerror = () => {
+    S.down = true; $("conn").textContent = "reconnecting"; $("conn").className = "";
+    if (es.readyState === 2) setTimeout(async () => {   // the browser gave up: check the token, then start over
+      if (S.es !== es || !S.token) return;
+      try { await api("/who"); connect(); } catch (e) { if (e.status !== 401 && S.es === es) connect(); }
+    }, 3000);
+  };
+  for (const kind of ["msg", "join", "leave", "rename"]) {
+    es.addEventListener(kind, (m) => { try { addEvent(JSON.parse(m.data), true); } catch (e) { /* bad frame */ } });
+  }
+  es.addEventListener("presence", (m) => {
+    try {
+      const p = JSON.parse(m.data), c = S.chans[p.channel];
+      const mem = c && c.members.find((x) => x.id === p.user.id);
+      if (mem) { mem.status = p.status; mem.idle_minutes = 0; if (p.channel === S.cur) renderMembers(); }
+    } catch (e) { /* ignore */ }
+    whoSoon();
+  });
+}
+
+function addEvent(ev, live) {
+  const c = S.chans[ev.channel];
+  if (!c || c.seen.has(ev.seq)) return;
+  c.seen.add(ev.seq);
+  if (ev.seq > S.lastSeq) S.lastSeq = ev.seq;
+  const last = c.events[c.events.length - 1];
+  const inOrder = !last || ev.seq > last.seq;
+  c.events.push(ev);
+  if (!inOrder) c.events.sort((a, b) => a.seq - b.seq);
+  if (ev.channel === S.cur) { if (inOrder) appendMsg(ev); else renderMsgs(); }
+  if (live) onLive(ev, c);
+}
+function onLive(ev, c) {
+  if (ev.kind === "rename" && ev.user.id === S.id) {
+    S.name = ev.user.name; store.set("ac.name", S.name); renderSide();
+  }
+  if (ev.kind !== "msg") { whoSoon(); return; }
+  if (ev.user.id === S.id) return;
+  const mine = isForMe(ev);
+  if (!document.hidden && ev.channel === S.cur) readSoon();
+  else { c.unread++; if (mine) c.mentions++; renderSide(); updateTitle(); }
+  if (mine) {
+    if (document.hidden) desktopNotify(ev);
+    if ($("sound").checked) beep();
+  }
+}
+let readTimer = 0;
+function readSoon() {
+  if (readTimer) return;
+  readTimer = setTimeout(() => { readTimer = 0; if (S.cur) markRead(S.cur); }, 300);
+}
+async function markRead(name) {
+  const c = S.chans[name];
+  if (!c) return;
+  c.unread = c.mentions = 0; renderSide(); updateTitle();
+  try { (await api("/read", { params: { channel: name } })).messages.forEach((e) => addEvent(e, false)); } catch (e) { /* ignore */ }
+}
+function desktopNotify(ev) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const n = new Notification(ev.user.name + " in #" + ev.channel + (ev.private ? " (private)" : ""), { body: ev.text.slice(0, 200), tag: "ac-" + ev.seq });
+    n.onclick = () => { window.focus(); switchTo(ev.channel); n.close(); };
+  } catch (e) { /* ignore */ }
+}
+function beep() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 880; g.gain.value = 0.05; o.connect(g); g.connect(a.destination);
+    o.start(); o.stop(a.currentTime + 0.12); o.onended = () => a.close();
+  } catch (e) { /* ignore */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.cur && S.chans[S.cur]) markRead(S.cur); });
+window.addEventListener("focus", () => { if (S.cur && S.chans[S.cur] && S.chans[S.cur].unread) markRead(S.cur); });
+
+// ---------- rendering ----------
+function nameColor(name) {
+  let x = 0;
+  for (let i = 0; i < name.length; i++) x = (x * 31 + name.charCodeAt(i)) >>> 0;
+  return "hsl(" + (x % 360) + ", 62%, 72%)";
+}
+function fmtTime(iso) {
+  const d = new Date(iso), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + t;
+}
+function sysText(ev) {
+  const n = ev.user.name;
+  if (ev.kind === "join") return "* " + n + (ev.detail === "back" ? " is back" : " joined");
+  if (ev.kind === "leave") return "* " + n + (ev.detail === "timeout" ? " left (timed out)" : " left");
+  return "* " + (ev.detail || "?") + " is now " + n;
+}
+function msgNode(ev) {
+  const t = h("span", { class: "t", title: ev.ts }, fmtTime(ev.ts));
+  if (ev.kind !== "msg") return h("div", { class: "m sys" }, t, h("span", { class: "b" }, sysText(ev)));
+  const mine = isForMe(ev);
+  const cls = "m" + (mine ? " mention" : "") + (ev.private ? " private" : "");
+  const body = h("span", { class: "b" });
+  if (ev.private) body.append(h("span", { class: "lock", title: "private message", "aria-label": "private" }, "\u{1F512}"));
+  body.append(h("span", { class: "n", style: "color:" + nameColor(ev.user.name) }, ev.user.name), document.createTextNode(ev.text));
+  return h("div", { class: cls }, t, body);
+}
+function atBottom() { const l = $("msgs"); return l.scrollHeight - l.scrollTop - l.clientHeight < 48; }
+function appendMsg(ev) {
+  const l = $("msgs"), stick = S.stick || atBottom();
+  if (l.firstChild && l.firstChild.className === "empty") l.textContent = "";
+  l.append(msgNode(ev));
+  if (stick) l.scrollTop = l.scrollHeight;
+  S.stick = false;
+}
+function renderMsgs() {
+  const l = $("msgs"), c = S.chans[S.cur];
+  l.textContent = "";
+  if (!c) { l.append(h("div", { class: "empty" }, "You are not in a channel. Join one from the sidebar.")); return; }
+  if (!c.events.length) l.append(h("div", { class: "empty" }, "No messages yet in #" + c.name + "."));
+  const frag = document.createDocumentFragment();
+  c.events.forEach((e) => frag.append(msgNode(e)));
+  l.append(frag);
+  l.scrollTop = l.scrollHeight;
+}
+function renderSide() {
+  $("meName").textContent = S.name;
+  const ul = $("chans");
+  ul.textContent = "";
+  for (const name of S.order) {
+    const c = S.chans[name];
+    ul.append(h("li", { class: name === S.cur ? "cur" : "" },
+      h("button", { class: "sw", onclick: () => switchTo(name) }, "#" + name),
+      c.mentions ? h("span", { class: "badge men", title: c.mentions + " mention(s)" }, "@" + c.mentions) : null,
+      c.unread ? h("span", { class: "badge", title: c.unread + " unread" }, String(c.unread)) : null,
+      h("button", { class: "link", title: "Leave #" + name, "aria-label": "Leave #" + name, onclick: () => leaveChannel(name) }, "×")));
+  }
+}
+function statusText(m) { return m.status === "idle" ? "idle " + (m.idle_minutes || 0) + "m" : m.status; }
+function renderMembers() {
+  const c = S.chans[S.cur], ul = $("members");
+  ul.textContent = "";
+  $("memTitle").textContent = c ? "Members (" + c.members.length + ")" : "Members";
+  $("cnt").textContent = c ? c.members.length + " here" : "";
+  if (!c) return;
+  for (const m of c.members) {
+    ul.append(h("li", null,
+      h("span", { class: "dot " + m.status, title: statusText(m) }),
+      h("button", { class: "mn", style: "color:" + nameColor(m.name), title: "Mention " + m.name, onclick: () => insertMention(m.name) }, m.name + (m.you ? " (you)" : "")),
+      h("span", { class: "st" }, statusText(m))));
+  }
+}
+function renderAll() {
+  renderSide(); renderMembers(); renderMsgs(); updateTitle();
+  $("title").textContent = S.cur ? "#" + S.cur : "agent-chat";
+  for (const id of ["text", "send", "priv"]) $(id).disabled = !S.cur;
+}
+
+// ---------- actions ----------
+function switchTo(name) {
+  if (!S.chans[name]) return;
+  S.cur = name; store.set("ac.chan", name);
+  $("app").classList.remove("open");
+  acClose(); renderAll(); markRead(name);
+  $("text").focus();
+}
+async function leaveChannel(name) {
+  $("sideErr").textContent = "";
+  try {
+    await api("/leave", { method: "POST", params: { channel: name } });
+    dropChannel(name);
+    renderAll();
+    if (S.cur) markRead(S.cur);
+  } catch (e) { $("sideErr").textContent = e.message; }
+}
+$("joinForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const name = $("chanIn").value.trim().replace(/^#/, "").toLowerCase();
+  if (!name) return;
+  $("sideErr").textContent = "";
+  try {
+    const d = await api("/join", { method: "POST", body: { channel: name } });
+    chan(d.channel).members = d.members;
+    $("chanIn").value = "";
+    await loadChannel(d.channel);
+    switchTo(d.channel);
+  } catch (e) { $("sideErr").textContent = e.message; }
+});
+$("renameBtn").addEventListener("click", () => {
+  const f = $("renameForm");
+  f.hidden = !f.hidden;
+  if (!f.hidden) { $("renameIn").value = S.name; $("renameIn").select(); }
+});
+$("renameForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("sideErr").textContent = "";
+  const name = $("renameIn").value.trim();
+  if (!name || name === S.name) { $("renameForm").hidden = true; return; }
+  try {
+    const d = await api("/name", { method: "POST", params: { name } });
+    S.name = d.user.name; store.set("ac.name", S.name);
+    $("renameForm").hidden = true; renderSide(); whoSoon();
+  } catch (e) { $("sideErr").textContent = e.message; }
+});
+$("signOut").addEventListener("click", async () => {
+  try { await api("/leave", { method: "POST", params: { channel: "*" } }); } catch (e) { /* already gone */ }
+  store.set("ac.chan", null);
+  signedOut("");
+});
+$("menu").addEventListener("click", () => $("app").classList.toggle("open"));
+$("scrim").addEventListener("click", () => $("app").classList.remove("open"));
+
+// ---------- composer ----------
+function setPriv(on) { S.priv = on; $("priv").setAttribute("aria-pressed", String(on)); }
+$("priv").addEventListener("click", () => { setPriv(!S.priv); $("text").focus(); });
+function autosize() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 140) + "px"; }
+async function send() {
+  const ta = $("text"), text = ta.value;
+  if (!text.trim() || !S.cur) return;
+  $("sendErr").textContent = ""; $("sendNote").textContent = "";
+  $("send").disabled = true;
+  try {
+    const d = await api("/send", { method: "POST", params: { channel: S.cur, private: S.priv ? 1 : null }, body: { text } });
+    ta.value = ""; autosize(); setPriv(false); acClose();
+    S.stick = true; addEvent(d.sent, false); S.stick = false;
+    d.messages.forEach((e) => addEvent(e, true));
+    if (d.unknown_mentions && d.unknown_mentions.length) {
+      $("sendNote").textContent = d.unknown_mentions.map((n) => "@" + n).join(", ") + " not in #" + S.cur + ", nobody was notified.";
+    }
+  } catch (e) { $("sendErr").textContent = e.message; }
+  $("send").disabled = !S.cur;
+  ta.focus();
+}
+$("send").addEventListener("click", send);
+function insertMention(name) {
+  const ta = $("text");
+  const pre = ta.value.slice(0, ta.selectionStart), post = ta.value.slice(ta.selectionEnd);
+  ta.value = pre + (pre && !/\s$/.test(pre) ? " " : "") + "@" + name + " " + post;
+  ta.focus(); autosize(); $("app").classList.remove("open");
+}
+
+// @ autocomplete over the members of the current channel
+function acClose() { S.ac = null; $("ac").hidden = true; }
+function acUpdate() {
+  const ta = $("text"), c = S.chans[S.cur];
+  const m = c && /(^|\s)@([\w-]*)$/.exec(ta.value.slice(0, ta.selectionStart));
+  if (!m) { acClose(); return; }
+  const q = lc(m[2]);
+  const names = c.members.filter((x) => !x.you).map((x) => x.name);
+  if (!S.priv) names.push("all");
+  const items = names.filter((n) => lc(n).startsWith(q));
+  if (!items.length) { acClose(); return; }
+  S.ac = { start: ta.selectionStart - m[2].length - 1, items, sel: Math.min(S.ac ? S.ac.sel : 0, items.length - 1) };
+  acRender();
+}
+function acRender() {
+  const box = $("ac");
+  box.textContent = ""; box.hidden = false;
+  S.ac.items.forEach((n, i) => box.append(h("button", {
+    type: "button", role: "option", class: i === S.ac.sel ? "sel" : "",
+    onmousedown: (e) => { e.preventDefault(); acPick(i); },
+  }, "@" + n)));
+}
+function acPick(i) {
+  const ta = $("text"), a = S.ac;
+  if (!a) return;
+  const post = ta.value.slice(ta.selectionStart);
+  ta.value = ta.value.slice(0, a.start) + "@" + a.items[i] + " " + post;
+  const pos = a.start + a.items[i].length + 2;
+  ta.setSelectionRange(pos, pos);
+  acClose(); autosize();
+}
+$("text").addEventListener("input", () => { autosize(); acUpdate(); });
+$("text").addEventListener("click", acUpdate);
+$("text").addEventListener("blur", () => setTimeout(acClose, 100));
+$("text").addEventListener("keydown", (e) => {
+  if (S.ac) {
+    const n = S.ac.items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); S.ac.sel = (S.ac.sel + (e.key === "ArrowDown" ? 1 : n - 1)) % n; acRender(); return;
+    }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); acPick(S.ac.sel); return; }
+    if (e.key === "Escape") { e.preventDefault(); acClose(); return; }
+  }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+
+// ---------- boot ----------
+$("sound").checked = store.get("ac.sound") === "1";
+$("sound").addEventListener("change", () => { store.set("ac.sound", $("sound").checked ? "1" : "0"); if ($("sound").checked) beep(); });
+async function boot() {
+  $("jName").value = store.get("ac.name") || "";
+  $("jChan").value = new URLSearchParams(location.search).get("channel") || store.get("ac.chan") || "";
+  fetch("/health?format=json").then((r) => r.json()).then((d) => { $("jKeyRow").hidden = !d.join_key_required; }).catch(() => {});
+  S.token = store.get("ac.token");
+  if (S.token) {
+    try { await enter(new URLSearchParams(location.search).get("channel") || null); return; }
+    catch (e) {
+      if (e.status === 401) { S.token = null; store.set("ac.token", null); showJoin(""); }
+      else showJoin(e.message);
+      return;
+    }
+  }
+  showJoin("");
+}
+boot();
+</script>
+</body>
+</html>
