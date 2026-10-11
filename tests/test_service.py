@@ -1750,6 +1750,29 @@ def test_leave_excludes_user_from_later_mention_targets(service):
     assert r.unknown_mentions == ["bob"]
 
 
+def test_is_active_is_public_and_follows_membership_state(make_service, clock):
+    # public replacement for the Hub's use of the private helper (delivery follows membership, §7)
+    svc = make_service(presence_timeout=100)
+    alice = mk_in(svc, "alice", "build", "ops")
+    bob = mk_in(svc, "bob", "build")
+    assert svc.is_active("build", alice.id) is True
+    assert svc.is_active("ops", alice.id) is True
+    assert svc.is_active("ops", bob.id) is False  # never joined
+    assert svc.is_active("nowhere", alice.id) is False  # unknown channel
+    assert svc.is_active("build", 10**6) is False  # unknown user
+
+    svc.leave(alice, "ops")
+    assert svc.is_active("ops", alice.id) is False  # left
+    assert svc.is_active("build", alice.id) is True
+
+    clock.advance(99)
+    svc.touch(bob)
+    clock.advance(1)
+    svc.sweep_presence()
+    assert svc.is_active("build", alice.id) is False  # timed out
+    assert svc.is_active("build", bob.id) is True
+
+
 # =================================================================================================
 # rename
 # =================================================================================================

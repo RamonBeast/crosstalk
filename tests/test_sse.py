@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
+from agent_chat.config import Config
 from agent_chat.hub import Hub
 from agent_chat.render import sse_event_frame, sse_presence_frame
 from agent_chat.service import Event, PresenceChange, User
@@ -1064,3 +1065,112 @@ async def test_hub_publish_reaches_active_members_of_the_channel_only(service):
 
     await hub.publish([])  # no-op
     assert _drain(qa) == _drain(qb) == []
+
+
+# --- hub: bounded SSE queues (hardening) -------------------------------------------------------------
+# Config.sse_queue_max (constructor-only knob, default 1000). A subscriber whose queue is full when the
+# hub publishes (or broadcasts presence) is dropped: queue removed from hub.subscribers, sse counter
+# decremented (presence broadcast on 1 -> 0) and a None sentinel delivered so its stream ends; the
+# browser then reconnects with Last-Event-ID.
+
+
+def test_config_sse_queue_max_defaults_to_1000(make_config):
+    assert make_config().sse_queue_max == 1000
+    assert make_config(sse_queue_max=5).sse_queue_max == 5
+    assert Config.from_env({"CHAT_SSE_QUEUE_MAX": "5"}).sse_queue_max == 1000  # constructor-only
+
+
+async def test_hub_drops_a_subscriber_whose_queue_is_full(make_service):
+    service = make_service(sse_queue_max=5)
+    hub = Hub(service, service.config)
+    alice, bob = _user(service, "alice"), _user(service, "bob")
+    slow = hub.subscribe(bob)  # never consumed
+    watcher = hub.subscribe(alice)  # consumed after every publish
+    _drain(watcher)
+
+    seen = []  # everything the healthy watcher received
+    for i in range(service.config.sse_queue_max + 3):
+        await hub.publish([service.send(alice, f"flood {i}").event])
+        if i < service.config.sse_queue_max - 2:
+            assert slow in hub.subscribers.get(bob.id, set()), f"dropped too early, after {i + 1} events"
+        seen += _drain(watcher)
+
+    # the slow subscriber is gone and no longer counts as SSE-connected
+    assert slow not in hub.subscribers.get(bob.id, set())
+    assert bob.id not in hub.subscribers
+    assert bob.id not in hub.sse
+    assert not service.presence.is_online(bob.id)
+
+    # its queue never grew past the bound and ends with the sentinel, so the stream closes
+    items = _drain(slow)
+    assert 0 < len(items) <= service.config.sse_queue_max
+    assert items[-1] is None
+    assert None not in items[:-1]
+
+    # the other members saw bob's presence drop (1 -> 0 broadcast); the healthy subscriber stays
+    assert watcher in hub.subscribers[alice.id]
+    assert PresenceChange("build", bob, "active") in seen
+    assert [e.text for e in seen if isinstance(e, Event)] == [
+        f"flood {i}" for i in range(service.config.sse_queue_max + 3)
+    ]
+
+    # the stream's own `finally: unsubscribe` afterwards is a harmless no-op (no double decrement)
+    hub.unsubscribe(bob, slow)
+    assert bob.id not in hub.sse
+
+    # later publishes no longer reach the dropped queue
+    await hub.publish([service.send(alice, "after the drop").event])
+    assert _drain(slow) == []
+
+
+async def test_hub_drop_keeps_the_users_other_connections(make_service):
+    service = make_service(sse_queue_max=3)
+    hub = Hub(service, service.config)
+    alice, bob = _user(service, "alice"), _user(service, "bob")
+    slow, fast = hub.subscribe(bob), hub.subscribe(bob)  # two browser tabs, one stalled
+
+    for i in range(service.config.sse_queue_max + 2):
+        await hub.publish([service.send(alice, f"flood {i}").event])
+        _drain(fast)
+
+    assert hub.subscribers[bob.id] == {fast}
+    assert hub.sse[bob.id] == 1  # still online through the other tab
+    assert service.presence.is_online(bob.id)
+    assert _drain(slow)[-1] is None
+
+
+async def test_hub_presence_broadcast_also_drops_a_full_subscriber(make_service):
+    service = make_service(sse_queue_max=3)
+    hub = Hub(service, service.config)
+    bob, carol = _user(service, "bob"), _user(service, "carol")
+    slow = hub.subscribe(bob)  # never consumed
+
+    for _ in range(service.config.sse_queue_max + 1):  # each round puts two presence frames in bob's queue
+        q = hub.subscribe(carol)
+        hub.unsubscribe(carol, q)
+
+    assert bob.id not in hub.subscribers
+    assert bob.id not in hub.sse
+    items = _drain(slow)
+    assert len(items) <= service.config.sse_queue_max
+    assert items[-1] is None
+
+
+async def test_hub_routes_delivery_through_the_public_is_active(service, monkeypatch):
+    # the Hub asks Service.is_active (public API) whether a subscriber is an active member
+    hub = Hub(service, service.config)
+    alice, bob = _user(service, "alice"), _user(service, "bob")
+    q = hub.subscribe(bob)
+    _drain(q)
+    calls = []
+    real = service.is_active
+
+    def spy(channel, user_id):
+        calls.append((channel, user_id))
+        return real(channel, user_id)
+
+    monkeypatch.setattr(service, "is_active", spy)
+    ev = service.send(alice, "hi").event
+    await hub.publish([ev])
+    assert ("build", bob.id) in calls
+    assert ev in _drain(q)

@@ -302,6 +302,26 @@ def test_touch_back_events_are_stored_and_reach_other_members(svc, clock):
     assert [(e.kind, e.detail) for e in seen_by_bob] == [("join", "back")]
 
 
+def test_timeout_leave_and_back_events_notify_but_do_not_wake(svc, clock):
+    # owner decision "notify, don't wake": `left (timed out)` and `is back` are for_you notifications
+    # (counted, returned by inbox), but only a wait with events=True wakes on them
+    alice, bob = new_user(svc, "alice"), new_user(svc, "bob")
+    go_idle(svc, clock, bob)
+    svc.sweep_presence()
+    assert svc.pending(bob) is False
+    assert svc.pending(bob, all=True) is False
+    assert svc.pending(bob, events=True) is True
+    assert [(c.unread, c.for_you) for c in svc.unread_counts(bob)] == [(1, 1)]
+    leave = svc.inbox(bob).notifications
+    assert [(e.kind, e.detail, e.for_you) for e in leave] == [("leave", "timeout", True)]
+
+    svc.touch(alice)  # alice is back
+    assert svc.pending(bob) is False
+    assert svc.pending(bob, events=True) is True
+    back = svc.inbox(bob).notifications
+    assert [(e.kind, e.detail, e.for_you) for e in back] == [("join", "back", True)]
+
+
 def test_touch_does_not_reactivate_left_memberships(svc, clock):
     alice, bob = new_user(svc, "alice"), new_user(svc, "bob")
     svc.join("ops", user=alice)
@@ -932,9 +952,30 @@ def test_blocked_wait_longer_than_presence_timeout_is_not_timed_out(fast, heartb
     assert "#build" in after.text.splitlines()[0]  # still a member once the wait returned
 
 
-def test_timeout_leave_event_wakes_a_waiting_member(fast):
+def test_timeout_leave_event_does_not_wake_a_default_waiter(fast):
     base, u = fast("alice", "bob")  # bob's own /wait keeps him present
-    waiter = Waiter(base, u["bob"], timeout=5)
+    waiter = Waiter(base, u["bob"], timeout=3)
+
+    # /history touches no cursors, so it can watch for the timeout without consuming it
+    wait_until(
+        lambda: "* alice left (timed out)" in get(base, "/history", u["bob"], channel="build").text,
+        timeout=3,
+        what="alice's timeout leave",
+    )
+    time.sleep(0.3)
+    assert waiter.thread.is_alive(), "a timeout leave woke a default /wait"
+
+    response = waiter.result(timeout=7)
+    assert response.status_code == 200
+    assert response.headers.get("X-Chat-Timeout") == "1"
+    assert "nothing for you in 3s" in response.text
+    assert "1 for you" in response.text  # still a notification, just not a wake-up
+    assert "* alice left (timed out)" in get(base, "/read", u["bob"]).text
+
+
+def test_timeout_leave_event_wakes_a_member_waiting_with_events(fast):
+    base, u = fast("alice", "bob")  # bob's own /wait keeps him present
+    waiter = Waiter(base, u["bob"], timeout=5, events=1)
 
     response = waiter.result(timeout=7)
 
@@ -944,17 +985,36 @@ def test_timeout_leave_event_wakes_a_waiting_member(fast):
     assert waiter.finished - waiter.started < 4.5  # woken by the event, not by the 5 s wait timeout
 
 
-def test_back_event_wakes_a_waiting_member(fast):
+def test_back_event_does_not_wake_a_default_waiter(fast, heartbeat):
     base, u = fast("alice", "bob")
-    first = Waiter(base, u["bob"], timeout=5).result(timeout=7)
+    heartbeat(base, u["bob"])
+    idle_out(base, u["bob"], "alice")  # bob's /read consumes the timeout leave: a quiet baseline
+    waiter = Waiter(base, u["bob"], timeout=1)
+    time.sleep(0.2)  # let bob block
+
+    assert get(base, "/who", u["alice"]).status_code == 200  # alice is back
+
+    response = waiter.result(timeout=5)
+    assert waiter.finished is not None
+    assert waiter.finished - waiter.started >= 0.9
+    assert response.headers.get("X-Chat-Timeout") == "1"
+    assert "nothing for you in 1s" in response.text
+    assert "* alice is back" in get(base, "/read", u["bob"]).text
+
+
+def test_back_event_wakes_a_member_waiting_with_events(fast):
+    base, u = fast("alice", "bob")
+    first = Waiter(base, u["bob"], timeout=5, events=1).result(timeout=7)
     assert "alice left (timed out)" in first.text
-    second = Waiter(base, u["bob"], timeout=5)
+    second = Waiter(base, u["bob"], timeout=5, events=1)
     time.sleep(0.2)  # let bob block
 
     assert get(base, "/who", u["alice"]).status_code == 200
 
     response = second.result(timeout=7)
     assert "* alice is back" in response.text
+    assert second.finished is not None
+    assert second.finished - second.started < 4.5
 
 
 # =================================================================================================

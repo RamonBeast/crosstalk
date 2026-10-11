@@ -140,7 +140,7 @@ def test_tools_required_fields_and_param_types():
 
     wait_p = _tool("chat_wait")["parameters"]
     assert wait_p.get("required", []) == []
-    assert set(wait_p["properties"]) == {"timeout_seconds", "all"}
+    assert set(wait_p["properties"]) == {"timeout_seconds", "all"}  # no `events` param: minimal tool surface
     assert wait_p["properties"]["all"]["type"] == "boolean"
     ts = wait_p["properties"]["timeout_seconds"]
     assert ts["type"] == "integer"
@@ -150,6 +150,13 @@ def test_tools_required_fields_and_param_types():
         p = _tool(name)["parameters"]
         assert set(p["properties"]) == {"channel"}
         assert p.get("required", []) == []
+
+
+def test_chat_wait_description_does_not_claim_joins_wake_it():
+    # owner decision "notify, don't wake": the wait ends on @mentions and private messages, not joins/leaves
+    description = _tool("chat_wait")["description"]
+    assert "joins" not in description
+    assert "@mention" in description
 
 
 def test_tools_forbid_additional_properties():
@@ -520,6 +527,49 @@ def test_wait_all_wakes_on_plain_message(server):
     t.join(5)
     assert result is not None and "plain chatter" in result
     assert elapsed < 1.5
+
+
+def test_wait_does_not_wake_on_join_by_default(server):
+    # owner decision "notify, don't wake": join/leave events no longer end a default wait
+    alice, _bob = make_pair(server)
+    carol = ChatClient(server)
+    t = call_later(0.2, lambda: carol.handle("chat_join", {"channel": "build", "name": "carol"}))
+    result, elapsed = timed(lambda: alice.wait(timeout=1), 10)
+    t.join(5)
+    assert result is None
+    assert elapsed >= 0.8
+    assert "carol joined" in bounded(alice.read)  # still delivered, just not a wake-up
+
+
+def test_wait_events_true_wakes_on_join(server):
+    alice, _bob = make_pair(server)
+    carol = ChatClient(server)
+    t = call_later(0.3, lambda: carol.handle("chat_join", {"channel": "build", "name": "carol"}))
+    result, elapsed = timed(lambda: alice.wait(timeout=10, events=True), 15)
+    t.join(5)
+    assert result is not None and "carol joined" in result
+    assert elapsed < 1.5
+
+
+def test_wait_events_true_wakes_on_leave(server):
+    alice, bob = make_pair(server)
+    t = call_later(0.3, lambda: bob.handle("chat_leave", {"channel": "build"}))
+    result, elapsed = timed(lambda: alice.wait(timeout=10, events=True), 15)
+    t.join(5)
+    assert result is not None and "bob left" in result
+    assert elapsed < 1.5
+
+
+def test_wait_returns_pending_join_together_with_the_mention_that_wakes_it(server):
+    alice, bob = make_pair(server)
+    joined(server, "carol")  # pending join for alice: not enough to return
+    t = call_later(0.5, lambda: bob.handle("chat_send", {"text": "@alice over to you"}))
+    result, elapsed = timed(lambda: alice.wait(timeout=10), 15)
+    t.join(5)
+    assert result is not None
+    assert "carol joined" in result and "over to you" in result
+    assert result.index("carol joined") < result.index("over to you")
+    assert 0.4 <= elapsed < 2.0
 
 
 def test_chat_wait_tool_respects_timeout_seconds(server):

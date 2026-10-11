@@ -1008,6 +1008,29 @@ def test_manual_is_text_with_base_url_filled_in(server):
         assert f"{server}{path}" in r.text, path
 
 
+def _manual_wait_section(text: str) -> str:
+    """The manual's "4) WAIT" section: from its heading line up to the next numbered section."""
+    start = text.index("4) WAIT")
+    end = text.index("5) ", start)
+    return text[start:end]
+
+
+def test_manual_says_wait_wakes_on_mentions_and_events_param_for_joins(server):
+    # owner decision "notify, don't wake": /wait wakes on @mentions, private messages and @all;
+    # joins and leaves only with &events=1
+    section = _manual_wait_section(get(server, "/manual").text)
+    assert "@mention" in section
+    assert "private" in section
+    assert "@all" in section
+    assert "&all=1" in section
+    assert "&events=1" in section
+    # the &events=1 hint names what it adds (allowing for one wrapped line)
+    rows = section.splitlines()
+    at = next(i for i, line in enumerate(rows) if "&events=1" in line)
+    hint = " ".join(rows[at : at + 2])
+    assert "join" in hint and "leave" in hint
+
+
 def test_manual_uses_public_url_when_configured(make_server):
     base = make_server(public_url="http://chat.lan:9999")
     r = get(base, "/manual")
@@ -1488,6 +1511,13 @@ def test_wait_timeout_has_x_chat_timeout_header(server, fmt):
     assert r.headers["X-Chat-Timeout"] == "1"
     if fmt:
         assert r.json()["timeout"] is True
+
+
+def test_wait_rejects_an_invalid_events_flag(server):
+    (ta,) = room(server, "build", "alice")
+    r = get(server, "/wait", ta, params={"timeout": 1, "events": "maybe"})
+    assert_error(r, 400, contains='invalid events "maybe"')
+    assert "events=1" in r.text
 
 
 @pytest.mark.parametrize("fmt", [None, "json"])
