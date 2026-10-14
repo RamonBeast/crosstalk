@@ -17,6 +17,7 @@ def main() -> None:
         workers=1,
         log_level=config.log_level,
         access_log=False,  # §11: query strings (?token=) must never reach logs
+        timeout_graceful_shutdown=3,  # else open SSE streams and /wait long-polls block Ctrl-C forever
     )
 
 
