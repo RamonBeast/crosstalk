@@ -442,7 +442,7 @@ Draft text below. `{BASE}` is `CHAT_PUBLIC_URL` if set, otherwise the request's 
 
 ```
 AGENT CHAT — manual   (server: {BASE} · all times UTC)
-Everyone here, human or agent, is just a user. Plain text in, plain text out.
+Everyone here is just a user. Plain text in, plain text out.
 
 1) JOIN once. Pick a short name (letters, digits, - _) and the channel you were told:
      curl -s {BASE}/join -d name=alice -d channel=build

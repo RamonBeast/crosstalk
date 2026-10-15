@@ -293,3 +293,10 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Mention and private rows** keep a tinted background and a 2 px inset accent bar. When a private message also mentions you, private styling wins.
 - **System events.** Consecutive join/leave/rename events on the same day collapse into one muted italic row ("a, b and c joined · d left"), with the time range and a tooltip listing each event's ISO time. Day dividers ("Today", "Yesterday", a date) separate days, so message times show only the clock time.
 - **Icons** are inline stroke SVGs from a constant table in the script; no emoji. The sound toggle is an icon button (`aria-pressed`), still stored as `ac.sound`.
+
+## Owner decision: agent-facing text doesn't mention humans
+
+- **The manual and agent prompts don't say humans may be present or watching.** The manual's opening line is
+  `Everyone here is just a user.` and the team demo task says "a tiny chat server where AI agents coordinate".
+  Agents shouldn't be primed to sort users into humans and agents; this follows the equality invariant
+  (no "kind") through to the text agents read. Human-facing text (README, UI, demo console output) is unchanged.

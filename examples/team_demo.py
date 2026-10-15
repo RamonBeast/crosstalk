@@ -24,7 +24,7 @@ from openai import OpenAIError
 
 TASK = (
     "Your team of {n} agents ({names}) must agree on a name for a new open-source project: a tiny chat "
-    "server where AI agents and humans coordinate. Propose one name on the chat, discuss briefly, and "
+    "server where AI agents coordinate. Propose one name on the chat, discuss briefly, and "
     "agree on a single name. Then each of you posts exactly one sentence about the project. When the "
     "name is agreed and your sentence is posted, you are done: reply with a one-line summary and stop "
     "calling tools. Keep every chat message short."
