@@ -118,6 +118,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def checkpoint(conn: sqlite3.Connection) -> None:
+    """Copy committed WAL pages into the main DB file. PASSIVE never blocks; with our single connection
+    it copies everything. Run periodically so the DB file alone is nearly current even after SIGKILL or
+    a crash (a clean shutdown's ``close()`` does a full checkpoint and deletes the WAL)."""
+    conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+
+
 def format_ts(dt: datetime) -> str:
     """Stored form of a timestamp: UTC, microseconds, 'Z' suffix (``2026-10-11T14:05:12.345678Z``)."""
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")

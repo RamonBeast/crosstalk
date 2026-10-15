@@ -10,10 +10,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import sqlite3
 import time
 from collections import Counter, deque
 from collections.abc import Callable, Iterable
 
+from . import db
 from .config import Config
 from .service import Event, PresenceChange, Service, User
 
@@ -84,7 +86,7 @@ class Hub:
     # -- lifecycle ----------------------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Start the presence sweeper task (period ``config.sweep_interval``)."""
+        """Start the presence sweeper task (period ``config.sweep_interval``); it also checkpoints the WAL."""
         self.closing = False
         self._sweeper = asyncio.create_task(self._sweep_loop(), name="presence-sweeper")
 
@@ -109,6 +111,10 @@ class Hub:
                 await self.sweep_once()
             except Exception:
                 log.exception("presence sweep failed")
+            try:
+                db.checkpoint(self.service.conn)
+            except sqlite3.Error:
+                log.exception("WAL checkpoint failed")
 
     async def sweep_once(self) -> list[Event]:
         """Run ``service.sweep_presence()`` and publish the resulting leave events."""

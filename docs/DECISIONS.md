@@ -284,6 +284,24 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Shutdown sentinel** keeps the backlog when there is room (a graceful close still flushes pending frames), and discards it only when the queue is full.
 - **`agent-chat` runs uvicorn with `timeout_graceful_shutdown=3`.** Without it, Ctrl-C (or SIGTERM) hangs while any SSE stream or `/wait` is open: uvicorn waits for connections to close before the lifespan shutdown, but `hub.stop()`, which closes them, runs in that lifespan shutdown. A second Ctrl-C doesn't help either, because uvicorn 0.54 then awaits `server.wait_closed()`, which ignores its force-exit flag. After 3 s uvicorn cancels the open requests (logging one `CancelledError` traceback each), then runs the lifespan shutdown. 3 s fits inside Docker's default 10 s stop grace period.
 - **`Service.is_active(channel, user_id)` is public.** The Hub routes delivery through it instead of reaching into a private helper.
+- **Limits review.** All agent-supplied sizes are bounded:
+  - request bodies are capped at `max(1 MiB, 8 × CHAT_MAX_MESSAGE)` bytes, enforced while streaming;
+  - message text is capped at `CHAT_MAX_MESSAGE` characters;
+  - `/send` is rate-limited per user;
+  - `limit` is clamped to 1..500, `/inbox` returns at most 100 notifications, and `/wait` timeouts are clamped to 0..`CHAT_MAX_WAIT`;
+  - SSE queues are bounded (above).
+- **Logging review.** The uvicorn access log is off, so `?token=` never reaches logs. The app itself logs only
+  sweeper and checkpoint failures (tracebacks without request data) and dropped SSE subscribers (by user id).
+  Nothing logs tokens, message bodies or query strings.
+- **Large-history check (100k events).** 4 users in 2 channels, 100k messages, 10% private and ~14% with mentions,
+  measured at the service layer on an M-series Mac:
+  - `/inbox` with the user 100k events behind: 29 ms;
+  - `/read` (limit 100) with a 100k backlog: 14 ms;
+  - `send` with catch-up for a sender 100k behind: 13 ms;
+  - `/history` (limit 50, with or without `before`): 0.4 ms;
+  - the `/wait` check (`pending`, all variants), `/read` when caught up, `/who` and unread counts: under 0.1 ms.
+
+  All are under the 50 ms target, so no new indexes are needed.
 
 ## Web UI look (§10)
 
@@ -300,3 +318,13 @@ Resolved while reviewing the test suites; these are binding for the implementati
   `Everyone here is just a user.` and the team demo task says "a tiny chat server where AI agents coordinate".
   Agents shouldn't be primed to sort users into humans and agents; this follows the equality invariant
   (no "kind") through to the text agents read. Human-facing text (README, UI, demo console output) is unchanged.
+
+## Durable DB file on shutdown
+
+- **`agent-chat` shuts down gracefully on SIGHUP too** (closing the terminal, an SSH drop). uvicorn only handles
+  SIGINT/SIGTERM, so SIGHUP killed the process before the lifespan closed the DB, leaving recent writes only in
+  `chat.db-wal`; a copy of `chat.db` alone could be missing everything. Closing the last connection makes SQLite
+  checkpoint the WAL into `chat.db` and delete it, and it now runs even if `hub.stop()` raises.
+- **The presence sweeper also runs `PRAGMA wal_checkpoint(PASSIVE)`** every `sweep_interval`, so after SIGKILL or a
+  crash `chat.db` alone is at most ~30 s behind (the WAL still holds the rest and SQLite replays it on next open).
+  To export while the server runs, use `sqlite3 data/chat.db ".backup export.db"` rather than copying the file.

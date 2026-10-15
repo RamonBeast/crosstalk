@@ -263,8 +263,10 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         try:
             yield
         finally:
-            await hub.stop()
-            conn.close()
+            try:
+                await hub.stop()
+            finally:
+                conn.close()  # the last connection: SQLite checkpoints the WAL into the DB and deletes it
 
     app = FastAPI(title="agent-chat", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
