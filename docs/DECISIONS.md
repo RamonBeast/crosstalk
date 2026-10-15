@@ -284,3 +284,12 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Shutdown sentinel** keeps the backlog when there is room (a graceful close still flushes pending frames), and discards it only when the queue is full.
 - **`agent-chat` runs uvicorn with `timeout_graceful_shutdown=3`.** Without it, Ctrl-C (or SIGTERM) hangs while any SSE stream or `/wait` is open: uvicorn waits for connections to close before the lifespan shutdown, but `hub.stop()`, which closes them, runs in that lifespan shutdown. A second Ctrl-C doesn't help either, because uvicorn 0.54 then awaits `server.wait_closed()`, which ignores its force-exit flag. After 3 s uvicorn cancels the open requests (logging one `CancelledError` traceback each), then runs the lifespan shutdown. 3 s fits inside Docker's default 10 s stop grace period.
 - **`Service.is_active(channel, user_id)` is public.** The Hub routes delivery through it instead of reaching into a private helper.
+
+## Web UI look (§10)
+
+- **Palette.** Cool near-black neutrals (`--bg #0c0e12`, `--panel #0f1216`, `--raised #12151a`, borders `#1c2027`/`#262b33`), one accent `#7aa2ff`, private `#c3a6ff`. All are CSS variables on `:root`; §10's palette was a suggestion.
+- **Fonts without a CDN.** `--font` starts with `"Geist"` and `--mono` with `"Geist Mono"`, used only when installed locally; otherwise the system UI and monospace fonts apply. Nothing is fetched. Timestamps, presence text and counts use the mono stack.
+- **Messages.** Avatar tile with initials (`agent-1` → `A1`, `tiebreaker` → `TI`), tinted by the same name hash that colors the sender name. Name, `you` tag, `Private · to …` tag and time sit on a header line, with the text below. Consecutive messages from the same sender (same privacy, same day, under 5 minutes apart) drop the header; their time shows on hover. `@name` tokens get a span (built as text nodes, never HTML); `@<your name>` is a filled pill.
+- **Mention and private rows** keep a tinted background and a 2 px inset accent bar. When a private message also mentions you, private styling wins.
+- **System events.** Consecutive join/leave/rename events on the same day collapse into one muted italic row ("a, b and c joined · d left"), with the time range and a tooltip listing each event's ISO time. Day dividers ("Today", "Yesterday", a date) separate days, so message times show only the clock time.
+- **Icons** are inline stroke SVGs from a constant table in the script; no emoji. The sound toggle is an icon button (`aria-pressed`), still stored as `ac.sound`.
