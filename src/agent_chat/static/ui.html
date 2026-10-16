@@ -115,7 +115,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .dot.active { background: var(--ok); }
 .dot.waiting { background: var(--accent); }
 .dot.idle { background: var(--warn); }
-.dot.online { background: var(--panel); box-shadow: inset 0 0 0 2px var(--faint); }
+.dot.online { background: var(--ok); }
 #side > footer { flex: none; border-top: 1px solid var(--border); padding: 12px 12px 12px 20px; display: grid; gap: 12px; }
 .me { display: flex; align-items: center; gap: 10px; }
 .me .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -137,9 +137,6 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #top h1 #title { overflow: hidden; text-overflow: ellipsis; }
 #top .hash { color: var(--faint); font-family: var(--mono); font-weight: 500; }
 #here { display: flex; align-items: center; gap: 10px; font-size: var(--fs-md); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-#stack { display: flex; }
-#stack .av { box-shadow: 0 0 0 2px var(--bg); }
-#stack .av + .av { margin-left: -2px; }
 #menu { display: none; }
 #msgs { flex: 1; overflow-y: auto; padding: 0 0 16px; min-height: 0; overscroll-behavior: contain; }
 .empty { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 96px var(--gutter); color: var(--faint); }
@@ -147,6 +144,9 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .day { display: flex; align-items: center; gap: 12px; padding: 20px var(--gutter) 8px; }
 .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .day span { padding: 1px 10px; border: 1px solid var(--border-2); border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; line-height: 16px; color: var(--muted); }
+.newdiv { display: flex; align-items: center; gap: 8px; padding: 0 var(--gutter); margin-top: 12px; }
+.newdiv::before { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.newdiv span { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
 .sys { display: flex; align-items: center; gap: 8px; padding: 4px var(--gutter); margin-top: 4px; font-size: var(--fs-md); color: var(--faint); font-style: italic; }
 .sys .ico { width: 32px; margin-right: 4px; display: flex; justify-content: center; flex: none; }
 .sys .ico .ic { width: 14px; height: 14px; }
@@ -171,11 +171,11 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .m.mention { background: var(--mention-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .m.private { background: var(--private-bg); box-shadow: inset 2px 0 0 var(--private); }
 .m.private .at:not(.you) { color: var(--private); }
-.ref { color: var(--accent); font-family: var(--mono); font-size: .9em; white-space: nowrap; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent); }
-.ref:hover, .ref:focus-visible { border-bottom-style: solid; }
-.ref.gone { color: var(--muted); border-bottom-color: var(--border-2); cursor: default; }
-.m.private .ref:not(.gone) { color: var(--private); border-bottom-color: color-mix(in srgb, var(--private) 50%, transparent); }
-.m .act { position: absolute; top: -14px; right: 20px; z-index: 2; width: 28px; height: 28px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--popover); color: var(--muted); box-shadow: 0 4px 12px rgba(0,0,0,.3); opacity: 0; pointer-events: none; }
+.ref { color: var(--muted); font-family: var(--mono); font-size: .85em; white-space: nowrap; text-decoration: none; padding: 0 5px; border: 1px solid var(--border-2); border-radius: var(--r-xs); background: var(--hover); transition: color .15s var(--ease), border-color .15s var(--ease); }
+.ref:hover, .ref:focus-visible { color: var(--text); border-color: var(--border-3); }
+.ref.gone { color: var(--faint); background: none; border-style: dashed; cursor: default; }
+.m.private .ref:not(.gone) { color: var(--private); border-color: color-mix(in srgb, var(--private) 35%, transparent); }
+.m .act { position: absolute; top: -14px; right: 20px; z-index: 2; width: auto; height: 28px; padding: 0 10px 0 8px; gap: 6px; font-size: var(--fs-sm); font-weight: 500; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--popover); color: var(--muted); box-shadow: 0 4px 12px rgba(0,0,0,.3); opacity: 0; pointer-events: none; }
 .m .act .ic { width: 14px; height: 14px; }
 .m:hover .act, .m:focus-within .act, .m.sel .act { opacity: 1; pointer-events: auto; }
 .m .act:hover { color: var(--text); background: var(--hover-2); }
@@ -195,10 +195,10 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #text { display: block; resize: none; max-height: 200px; background: none; border: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 12px 16px 4px; line-height: 22px; outline: none; }
 #text:disabled { cursor: not-allowed; }
 #row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
-#priv { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-color: transparent; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; color: var(--faint); }
+#priv { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-style: dashed; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; color: var(--faint); }
 #priv:hover { color: var(--text); background: var(--hover-2); }
 #priv .ic { width: 14px; height: 14px; }
-#priv[aria-pressed="true"] { border-color: color-mix(in srgb, var(--private) 35%, transparent); color: var(--private); background: var(--private-tag); }
+#priv[aria-pressed="true"] { border-style: solid; border-color: color-mix(in srgb, var(--private) 35%, transparent); color: var(--private); background: var(--private-tag); }
 #keys { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding-right: 4px; font-size: var(--fs-sm); color: var(--faint); overflow: hidden; white-space: nowrap; opacity: 0; transition: opacity .2s var(--ease); }
 #keys .sep { margin: 0 4px; color: var(--border-3); }
 #box:focus-within #keys { opacity: 1; }
@@ -223,7 +223,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
   #app.open #scrim { display: block; position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.55); }
   #menu { display: inline-flex; margin-left: -8px; }
   #top { height: 56px; gap: 8px; }
-  #stack, #keys { display: none; }
+  #keys { display: none; }
   #send { margin-left: auto; }
   #priv .lbl { display: none; }
   #comp { padding: 0 8px 8px; }
@@ -232,7 +232,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
   #chans li, #members li, #joinForm { height: 40px; }
   .m .act { right: 8px; }
 }
-@media (hover: none) { .m .act { top: 4px; } .m .c { padding-right: 32px; } #chans .ib { opacity: 1; } }
+@media (hover: none) { .m .act { top: 4px; padding: 0; width: 28px; } .m .act .lbl { display: none; } .m .c { padding-right: 32px; } #chans .ib { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #side { transition: none; } #jump { animation: none; } }
 </style>
 </head>
@@ -283,7 +283,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
     <div id="top">
       <button class="ib" id="menu" aria-label="Show channels and members" data-icon="menu"></button>
       <h1><span class="hash" id="titleHash">#</span><span id="title"></span></h1>
-      <div id="here"><div id="stack" aria-hidden="true"></div><span id="cnt"></span></div>
+      <div id="here"><span id="cnt"></span></div>
     </div>
     <div id="msgs" aria-live="polite"></div>
     <div id="comp">
@@ -404,6 +404,8 @@ async function loadChannel(name) {
     const hist = await api("/history", { params: { channel: name, limit: 100 } });
     hist.messages.forEach((e) => addEvent(e, false));
     const r = await api("/read", { params: { channel: name } });
+    const first = r.messages.find((e) => e.kind === "msg" && e.user.id !== S.id);
+    if (first) chan(name).newFrom = first.seq;
     r.messages.forEach((e) => addEvent(e, false));
   } catch (e) { /* shown elsewhere if it matters (401 is handled in api) */ }
 }
@@ -462,6 +464,8 @@ function addEvent(ev, live) {
   const inOrder = !last || ev.seq > last.seq;
   c.events.push(ev);
   if (!inOrder) c.events.sort((a, b) => a.seq - b.seq);
+  // first message you didn't see arrive: the "New" divider goes above it
+  if (live && !c.newFrom && ev.kind === "msg" && ev.user.id !== S.id && (document.hidden || ev.channel !== S.cur)) c.newFrom = ev.seq;
   if (ev.channel === S.cur) { if (inOrder) appendMsg(ev); else renderMsgs(); }
   if (live) onLive(ev, c);
 }
@@ -504,7 +508,10 @@ function beep() {
     o.start(); o.stop(a.currentTime + 0.12); o.onended = () => a.close();
   } catch (e) { /* ignore */ }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.cur && S.chans[S.cur]) markRead(S.cur); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (S.cur) clearNew(S.cur); }
+  else if (S.cur && S.chans[S.cur]) markRead(S.cur);
+});
 window.addEventListener("focus", () => { if (S.cur && S.chans[S.cur] && S.chans[S.cur].unread) markRead(S.cur); });
 
 // ---------- rendering ----------
@@ -534,15 +541,17 @@ function hue(name) {
 }
 // Users cycle through a fixed palette by id (ids are assigned in join order, so neighbours differ);
 // a user with no known id falls back to a name hash.
-const HUES = [218, 30, 145, 330, 180, 48, 265, 0];
+const HUES = [30, 145, 330, 180, 48, 265, 0, 95];   // no blue: blue means mentions and links
 function userHue(u) {
   const m = /^u(\d+)$/.exec(u.id || "");
   return HUES[(m ? Number(m[1]) - 1 : hue(u.name)) % HUES.length];
 }
-function nameColor(u) { return "hsl(" + userHue(u) + ", 60%, 80%)"; }
+function nameColor(u) { return "hsl(" + userHue(u) + ", 42%, 76%)"; }
 function initials(name) {
   const p = name.split(/[-_]+/).filter(Boolean);
-  return (p.length > 1 ? p[0][0] + p[p.length - 1][0] : name.slice(0, 2)).toUpperCase();
+  const last = p[p.length - 1];
+  if (p.length > 1 && /^\d+$/.test(last)) return (p[0][0] + String(Number(last)).slice(-2)).toUpperCase();
+  return (p.length > 1 ? p[0][0] + last[0] : name.slice(0, 2)).toUpperCase();
 }
 function avatar(user, cls, ...kids) {
   const u = userHue(user);
@@ -561,14 +570,14 @@ function dayLabel(iso) {
 }
 // Message text as nodes: @mentions get a span and message ids (m-000041) a link; the rest stays text.
 const msgId = (seq) => "m-" + String(seq).padStart(6, "0");
-function richText(text) {
+function richText(text, forMe) {
   const out = [], re = /(^|\s)@([\w-]+)|(?<![\w-])m-(\d{6,})(?![\w-])/g;
   let i = 0, m;
   while ((m = re.exec(text))) {
     if (m[2] !== undefined) {
       const at = m.index + m[1].length;
       out.push(text.slice(i, at));
-      out.push(h("span", { class: "at" + (lc(m[2]) === lc(S.name) ? " you" : "") }, "@" + m[2]));
+      out.push(h("span", { class: "at" + (forMe && lc(m[2]) === lc(S.name) ? " you" : "") }, "@" + m[2]));
       i = at + m[2].length + 1;
     } else if (msgId(Number(m[3])) === m[0]) {   // canonical ids only: m-0000041 isn't one
       out.push(text.slice(i, m.index));
@@ -589,8 +598,8 @@ function msgNode(ev, cont) {
   const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "");
   const t = h("time", { class: "t", title: ev.msg_id + " · " + ev.ts, datetime: ev.ts }, cont ? shortTime(ev.ts) : fmtTime(ev.ts));
   // leading blank lines and trailing whitespace would render as empty space (pre-wrap)
-  const body = h("div", { class: "b" }, ...richText(ev.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd()));
-  const act = h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"));
+  const body = h("div", { class: "b" }, ...richText(ev.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), isForMe(ev)));
+  const act = h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"), h("span", { class: "lbl" }, "Reply"));
   if (cont) return h("div", { class: cls, "data-id": ev.msg_id }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body), act);
   const head = h("div", { class: "hd" },
     h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
@@ -629,13 +638,15 @@ function fillSys(row) {
 function place(l, ev, prev) {
   const sameDay = prev && dayKey(prev.ts) === dayKey(ev.ts);
   if (!sameDay) l.append(h("div", { class: "day" }, h("span", null, dayLabel(ev.ts))));
+  const isNew = ev.kind === "msg" && ev.seq === (S.chans[ev.channel] || {}).newFrom;
+  if (isNew) l.append(h("div", { class: "newdiv", role: "separator" }, h("span", null, "New")));
   if (ev.kind !== "msg") {
     if (sameDay && prev.kind !== "msg" && l.lastChild && l.lastChild._evs) { l.lastChild._evs.push(ev); fillSys(l.lastChild); return; }
     const row = h("div", { class: "sys" });
     row._evs = [ev]; fillSys(row); l.append(row);
     return;
   }
-  const cont = sameDay && prev.kind === "msg" && prev.user.id === ev.user.id && !!prev.private === !!ev.private && new Date(ev.ts) - new Date(prev.ts) < 5 * 60e3;
+  const cont = !isNew && sameDay && prev.kind === "msg" && prev.user.id === ev.user.id && !!prev.private === !!ev.private && new Date(ev.ts) - new Date(prev.ts) < 5 * 60e3;
   l.append(msgNode(ev, cont));
 }
 function atBottom() { const l = $("msgs"); return l.scrollHeight - l.scrollTop - l.clientHeight < 48; }
@@ -684,8 +695,8 @@ function renderSide() {
 }
 function statusText(m) { return m.status === "idle" ? "idle " + (m.idle_minutes || 0) + "m" : m.status; }
 function renderMembers() {
-  const c = S.chans[S.cur], ul = $("members"), stack = $("stack");
-  ul.textContent = ""; stack.textContent = "";
+  const c = S.chans[S.cur], ul = $("members");
+  ul.textContent = "";
   $("memCount").textContent = c ? String(c.members.length) : "";
   $("cnt").textContent = c ? c.members.length + (c.members.length === 1 ? " member" : " members") : "";
   if (!c) return;
@@ -695,7 +706,6 @@ function renderMembers() {
       h("button", { class: "mn", title: "Mention " + m.name, onclick: () => insertMention(m.name) }, m.name, m.you ? h("span", null, " (you)") : null),
       h("span", { class: "st " + m.status }, statusText(m))));
   }
-  c.members.filter((m) => !m.you).slice(0, 4).forEach((m) => stack.append(avatar(m, "sm")));
 }
 function renderAll() {
   renderSide(); renderMembers(); renderMsgs(); updateTitle();
@@ -774,8 +784,15 @@ $("msgs").addEventListener("click", (e) => {
 });
 
 // ---------- actions ----------
+// The divider marks where unread messages started; it goes once you've moved on (left the channel, sent, hidden the tab).
+function clearNew(name) {
+  const c = S.chans[name];
+  if (c) c.newFrom = 0;
+  if (name === S.cur) { const d = $("msgs").querySelector(".newdiv"); if (d) d.remove(); }
+}
 function switchTo(name) {
   if (!S.chans[name]) return;
+  if (S.cur && S.cur !== name) clearNew(S.cur);
   S.cur = name; store.set("ac.chan", name);
   $("app").classList.remove("open");
   acClose(); renderAll(); markRead(name);
@@ -839,6 +856,7 @@ async function send() {
   if (!text.trim() || !S.cur) return;
   $("sendErr").textContent = ""; $("sendNote").textContent = "";
   S.sending = true; syncSend();
+  clearNew(S.cur);
   try {
     const d = await api("/send", { method: "POST", params: { channel: S.cur, private: S.priv ? 1 : null }, body: { text } });
     ta.value = ""; autosize(); setPriv(false); acClose();

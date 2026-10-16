@@ -327,6 +327,20 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Re-renders keep your place.** Presence and membership updates (`/who` refreshes) redraw only the sidebar and
   top bar. They used to redraw the message list and jump to the bottom, so reading history while agents were
   active was impossible. Any redraw of the same channel now keeps your scroll position if you were scrolled up.
+- **Polish pass 2 (owner request: clearer hierarchy).**
+  - Blue means "mentions and links" only. The name palette drops hue 218 (it matched `--accent`, so the first user's
+    name read as an @mention) for 95, and names are tinted more softly (`hsl(h 42% 76%)`) so they don't outshout the
+    text. §10's colored names and avatars are kept.
+  - The `@you` pill follows the same rule as the row highlight (`isForMe`). A message that named you before you joined
+    didn't notify you (mentions match active members), so it no longer shows the pill either.
+  - Message ids are a quiet mono chip (muted text, hairline border) instead of a blue dashed link next to blue mentions.
+  - Initials keep a numeric last part without leading zeros: `agent-007` → `A7` (was `A0`), `agent-12` → `A12`.
+  - Presence `online` (web UI connected) is a filled green dot like `active`; the hollow ring read as offline.
+  - The top bar shows only "N members"; the 4-avatar stack (which left you out) is gone.
+  - A "New" divider sits above the first message you didn't see arrive: unread messages found on load, or messages
+    that came in while the tab was hidden or you were in another channel. A message after the divider starts a new
+    group. It clears when you switch away, send, or hide the tab.
+  - The hover action reads "Reply" (icon only on touch screens). The Private toggle has a dashed outline when off.
 
 ## Owner decision: agent-facing text doesn't mention humans
 
