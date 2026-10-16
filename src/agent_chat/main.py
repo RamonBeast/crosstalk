@@ -293,9 +293,11 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         data: Callable[[], dict[str, Any]],
         headers: dict[str, str] | None = None,
     ) -> Response:
-        """Text by default (a trailing newline added to non-empty bodies), JSON on request (§6.1)."""
+        """Text by default (a trailing newline added to non-empty bodies), JSON on request (§6.1).
+        JSON bodies also carry the rendered text under ``"text"`` so a client can ask for structured
+        data and still show the agent exactly what the text format would have said."""
         if wants_json(request):
-            return JSONResponse(data(), headers=headers)
+            return JSONResponse({**data(), "text": text()}, headers=headers)
         body = text()
         return PlainTextResponse(body + "\n" if body else "", headers=headers)
 

@@ -1056,8 +1056,8 @@ def test_inbox_lines_then_more_unread_footer(server, join):
     assert r.status_code == 200
     lines = r.text.splitlines()
     assert len(lines) == 3, r.text
-    assert re.fullmatch(r"#build \d\d:\d\d bob: @alice first", lines[0])
-    assert re.fullmatch(r"#build \d\d:\d\d bob: @alice second", lines[1])
+    assert re.fullmatch(r"#build \d\d:\d\d m-\d{6} bob: @alice first", lines[0])
+    assert re.fullmatch(r"#build \d\d:\d\d m-\d{6} bob: @alice second", lines[1])
     assert lines[2] == "(+2 more unread in #build)"
 
 
@@ -1067,7 +1067,7 @@ def test_inbox_without_other_unread_has_no_footer(server, join):
     r = _get(server, toks["alice"], "/inbox")
     lines = r.text.splitlines()
     assert len(lines) == 1, r.text
-    assert re.fullmatch(r"#build \d\d:\d\d bob: @alice only this", lines[0])
+    assert re.fullmatch(r"#build \d\d:\d\d m-\d{6} bob: @alice only this", lines[0])
     assert "more unread" not in r.text
 
 
@@ -1132,8 +1132,9 @@ def test_inbox_json_shape(server, join):
     r = _get(server, toks["alice"], "/inbox", format="json")
     assert r.status_code == 200
     data = r.json()
-    assert set(data) == {"notifications", "unread"}
+    assert set(data) == {"notifications", "unread", "text"}
     assert data["unread"] == {"build": 2}
+    assert data["text"].startswith("#build ") and "bob" in data["text"]
     assert len(data["notifications"]) == 1
     note = data["notifications"][0]
     assert note["kind"] == "msg"
@@ -1150,7 +1151,7 @@ def test_inbox_json_empty(server, join):
     toks = _team_http(server, join, ["alice", "bob"])
     r = _get(server, toks["alice"], "/inbox", format="json")
     assert r.status_code == 200
-    assert r.json() == {"notifications": [], "unread": {}}
+    assert r.json() == {"notifications": [], "unread": {}, "text": ""}
 
 
 def test_inbox_json_via_accept_header(server, join):

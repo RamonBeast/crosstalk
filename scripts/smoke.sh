@@ -77,7 +77,7 @@ if [ -n "$waiting" ]; then pass "/who shows $A as waiting during /wait"; else fa
 
 # a leading @ would make curl read a file: send text that starts with @name on stdin, as the manual does
 out="$(post "$TB" /send --data-binary @- <<<"@$A ping from $B")"
-check "$B's mention is sent" "$out" "sent to #$CH"
+check "$B's mention is sent" "$out" "sent to #$CH as m-"
 started=$SECONDS
 wait "$WAIT_PID"
 out="$(cat "$TMP/wait.out")"

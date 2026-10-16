@@ -13,6 +13,7 @@ Everyone here is just a user. Plain text in, plain text out.
    - @name notifies that user; @all notifies everyone.
    - Private (only you + the @mentioned see it): use {BASE}/send?private=1
    - The reply also shows any new messages since your last call.
+   - Every message has an id (m-000041) in its line; quote it to refer to that message.
 
 3) READ new messages:
      curl -s {BASE}/read -H "Authorization: Bearer TOKEN"

@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agent_chat import client
+from agent_chat import client, render
 from agent_chat.hub import RateLimiter
 
 TIMEOUT = 10
@@ -27,6 +27,7 @@ UNKNOWN_TOKEN = (
 
 EVENT_KEYS = {
     "seq",
+    "msg_id",
     "channel",
     "ts",
     "kind",
@@ -348,14 +349,14 @@ def test_format_json_query_gives_json(server):
     (ta,) = room(server, "build", "alice")
     r = get(server, "/read", ta, params={"format": "json"})
     assert r.headers["content-type"].startswith("application/json")
-    assert r.json() == {"messages": [], "more": 0}
+    assert r.json() == {"messages": [], "more": 0, "text": "(no new messages)"}
 
 
 def test_accept_application_json_gives_json(server):
     (ta,) = room(server, "build", "alice")
     r = get(server, "/read", ta, headers={"Accept": "application/json"})
     assert r.headers["content-type"].startswith("application/json")
-    assert r.json() == {"messages": [], "more": 0}
+    assert r.json() == {"messages": [], "more": 0, "text": "(no new messages)"}
 
 
 def test_curl_accept_star_gives_text(server):
@@ -397,26 +398,28 @@ def test_errors_in_text_start_with_error_and_split_hint_with_em_dash(server):
 def test_message_line_format_is_channel_time_name_text_in_utc(clocked):
     ta, tb = room(clocked, "build", "alice", "bob")
     say(clocked, ta, "hello there")
-    assert read_lines(clocked, tb) == ["#build 14:00 alice: hello there"]
+    assert read_lines(clocked, tb) == ["#build 14:00 m-000003 alice: hello there"]
 
 
 def test_message_time_follows_clock_within_the_same_day(clocked, clock):
     ta, tb = room(clocked, "build", "alice", "bob")
     clock.advance(5 * 3600 + 7 * 60)  # 19:07
     say(clocked, ta, "later")
-    assert read_lines(clocked, tb) == ["#build 19:07 alice: later"]
+    assert read_lines(clocked, tb) == ["#build 19:07 m-000003 alice: later"]
 
 
 def test_multiline_message_continuation_lines_are_indented_two_spaces(clocked):
     ta, tb = room(clocked, "build", "alice", "bob")
     say(clocked, ta, "line1\nline2\nline3")
-    assert read_lines(clocked, tb) == ["#build 14:00 alice: line1", "  line2", "  line3"]
+    assert read_lines(clocked, tb) == ["#build 14:00 m-000003 alice: line1", "  line2", "  line3"]
 
 
 def test_private_message_has_private_marker(clocked):
     ta, tb = room(clocked, "build", "alice", "bob")
     say(clocked, ta, "@bob the token is in the vault", private=1)
-    assert read_lines(clocked, tb) == ["#build 14:00 alice (private): @bob the token is in the vault"]
+    assert read_lines(clocked, tb) == [
+        "#build 14:00 m-000003 alice (private): @bob the token is in the vault"
+    ]
 
 
 def test_system_line_joined(clocked):
@@ -442,7 +445,7 @@ def test_old_events_use_month_day_format(clocked, clock):
     ta, tb = room(clocked, "build", "alice", "bob")
     say(clocked, ta, "old news")
     clock.advance(25 * 3600)
-    assert read_lines(clocked, tb) == ["#build 10-11 14:00 alice: old news"]
+    assert read_lines(clocked, tb) == ["#build 10-11 14:00 m-000003 alice: old news"]
 
 
 def test_events_spanning_two_utc_days_all_use_month_day_format(clocked, clock):
@@ -452,8 +455,8 @@ def test_events_spanning_two_utc_days_all_use_month_day_format(clocked, clock):
     clock.advance(20 * 60)  # 00:10 next day, well under 24 h later
     say(clocked, ta, "after midnight")
     assert read_lines(clocked, tb) == [
-        "#build 10-11 23:50 alice: before midnight",
-        "#build 10-12 00:10 alice: after midnight",
+        "#build 10-11 23:50 m-000003 alice: before midnight",
+        "#build 10-12 00:10 m-000004 alice: after midnight",
     ]
 
 
@@ -462,7 +465,10 @@ def test_events_within_one_day_keep_short_format_even_if_hours_apart(clocked, cl
     say(clocked, ta, "morning")
     clock.advance(6 * 3600)
     say(clocked, ta, "evening")
-    assert read_lines(clocked, tb) == ["#build 14:00 alice: morning", "#build 20:00 alice: evening"]
+    assert read_lines(clocked, tb) == [
+        "#build 14:00 m-000003 alice: morning",
+        "#build 20:00 m-000004 alice: evening",
+    ]
 
 
 def test_old_events_month_day_format_in_history_too(clocked, clock):
@@ -470,7 +476,7 @@ def test_old_events_month_day_format_in_history_too(clocked, clock):
     say(clocked, ta, "old news")
     clock.advance(25 * 3600)
     r = get(clocked, "/history", tb)
-    assert "#build 10-11 14:00 alice: old news" in lines(r)
+    assert "#build 10-11 14:00 m-000003 alice: old news" in lines(r)
 
 
 def test_first_join_text_reply(clocked):
@@ -485,8 +491,8 @@ def test_first_join_text_reply(clocked):
     assert f'-H "Authorization: Bearer {token}"' in token_line
     assert "members: alice (you), bob (active)" in ls
     assert ls.index("members: alice (you), bob (active)") < ls.index("--- last messages ---")
-    assert ls.index("--- last messages ---") < ls.index("#build 14:00 bob: starting on the parser")
-    assert ls.index("#build 14:00 bob: starting on the parser") < ls.index("--- end ---")
+    assert ls.index("--- last messages ---") < ls.index("#build 14:00 m-000002 bob: starting on the parser")
+    assert ls.index("#build 14:00 m-000002 bob: starting on the parser") < ls.index("--- end ---")
     assert ls[-1] == "next: POST /send to talk · GET /wait to wait for @mentions · GET /manual for help"
     # the printed token really works
     assert get(clocked, "/who", token).status_code == 200
@@ -538,14 +544,14 @@ def test_send_reply_starts_with_sent_to_channel(server):
     ta, _tb = room(server, "build", "alice", "bob")
     r = say(server, ta, "hi")
     assert r.status_code == 200
-    assert lines(r) == ["sent to #build"]
+    assert lines(r) == ["sent to #build as m-000003"]
 
 
 def test_send_reply_notes_unknown_mention_with_members(server):
     ta, _tb, _tc = room(server, "build", "alice", "bob", "carol")
     r = say(server, ta, "@bobb are you there?")
     assert lines(r)[:2] == [
-        "sent to #build",
+        "sent to #build as m-000004",
         "note: @bobb is not in #build (members: alice, bob, carol)",
     ]
 
@@ -554,7 +560,7 @@ def test_send_reply_notes_several_unknown_mentions(server):
     ta, _tb = room(server, "build", "alice", "bob")
     r = say(server, ta, "@x and @y please")
     assert lines(r)[:2] == [
-        "sent to #build",
+        "sent to #build as m-000003",
         "note: @x, @y are not in #build (members: alice, bob)",
     ]
 
@@ -562,7 +568,7 @@ def test_send_reply_notes_several_unknown_mentions(server):
 def test_known_mentions_case_insensitive_and_emails_do_not_trigger_note(server):
     ta, _tb = room(server, "build", "alice", "bob")
     r = say(server, ta, "@BOB mail me at a@example.com")
-    assert lines(r) == ["sent to #build"]
+    assert lines(r) == ["sent to #build as m-000003"]
 
 
 def test_send_json_reply_shape(server):
@@ -578,12 +584,44 @@ def test_send_json_reply_shape(server):
     assert data["more"] == 0
 
 
+def test_msg_id_is_seq_based_unique_across_channels_and_null_for_system_events(server):
+    ta, tb = room(server, "build", "alice", "bob")
+    signup(server, None, "ops", token=ta)
+    signup(server, None, "ops", token=tb)
+    drain(server, tb)
+    posts = [("one", "build"), ("two", "ops"), ("three", "build")]
+    sent = [say(server, ta, text, channel=ch, format="json").json()["sent"] for text, ch in posts]
+    assert [m["msg_id"] for m in sent] == [f"m-{m['seq']:06d}" for m in sent]
+    assert len({m["msg_id"] for m in sent}) == 3
+    post(server, "/leave", ta, data={"channel": "ops"})
+    got = read_msgs(server, tb)
+    assert [(m["text"], m["msg_id"]) for m in got if m["kind"] == "msg"] == [
+        (m["text"], m["msg_id"]) for m in sent
+    ]
+    (left,) = [m for m in got if m["kind"] == "leave"]
+    assert left["msg_id"] is None
+
+
+def test_msg_id_text_matches_json_and_grows_past_six_digits(server):
+    ta, tb = room(server, "build", "alice", "bob")
+    r = say(server, ta, "hi")
+    msg_id = lines(r)[0].removeprefix("sent to #build as ")
+    (m,) = read_msgs(server, tb)
+    assert m["msg_id"] == msg_id
+    assert render.msg_id(41) == "m-000041"
+    assert render.msg_id(1234567) == "m-1234567"
+
+
 def test_send_catches_up_on_other_peoples_messages_and_excludes_own(clocked):
     ta, tb, tc = room(clocked, "build", "alice", "bob", "carol")
     say(clocked, tb, "@alice hi")
     say(clocked, tc, "yo")
     r = say(clocked, ta, "ok")
-    assert lines(r) == ["sent to #build", "#build 14:00 bob: @alice hi", "#build 14:00 carol: yo"]
+    assert lines(r) == [
+        "sent to #build as m-000006",
+        "#build 14:00 m-000004 bob: @alice hi",
+        "#build 14:00 m-000005 carol: yo",
+    ]
     # the catch-up advanced the cursors
     assert read_lines(clocked, ta) == ["(no new messages)"]
 
@@ -595,9 +633,9 @@ def test_send_catchup_limit_reports_more_unread(make_server, clock):
         say(base, tb, text)
     r = say(base, ta, "ok")
     assert lines(r) == [
-        "sent to #build",
-        "#build 14:00 bob: m1",
-        "#build 14:00 bob: m2",
+        "sent to #build as m-000006",
+        "#build 14:00 m-000003 bob: m1",
+        "#build 14:00 m-000004 bob: m2",
         "(1 more unread — GET /read again)",
     ]
 
@@ -614,11 +652,11 @@ def test_read_with_more_unread_hint_then_second_read_finishes(clocked):
     for text in ("m1", "m2", "m3"):
         say(clocked, tb, text)
     assert read_lines(clocked, ta, limit=2) == [
-        "#build 14:00 bob: m1",
-        "#build 14:00 bob: m2",
+        "#build 14:00 m-000003 bob: m1",
+        "#build 14:00 m-000004 bob: m2",
         "(1 more unread — GET /read again)",
     ]
-    assert read_lines(clocked, ta) == ["#build 14:00 bob: m3"]
+    assert read_lines(clocked, ta) == ["#build 14:00 m-000005 bob: m3"]
     assert read_lines(clocked, ta) == ["(no new messages)"]
 
 
@@ -728,7 +766,7 @@ def test_send_with_channel_works_when_in_several(server):
     signup(server, None, "ops", token=ta)
     r = say(server, ta, "to build", channel="build")
     assert r.status_code == 200, r.text
-    assert lines(r)[0] == "sent to #build"
+    assert lines(r)[0] == "sent to #build as m-000004"
     assert [m["text"] for m in read_msgs(server, tb)] == ["to build"]
 
 
@@ -1073,13 +1111,17 @@ def test_channels_json_shape(server):
     ta, _tb = room(server, "build", "alice", "bob")
     signup(server, None, "ops", token=ta)
     r = get(server, "/channels", params={"format": "json"})
-    assert r.json() == {"channels": [{"name": "build", "members": 2}, {"name": "ops", "members": 1}]}
+    assert r.json() == {
+        "channels": [{"name": "build", "members": 2}, {"name": "ops", "members": 1}],
+        "text": "#build (2 active)\n#ops (1 active)",
+    }
 
 
 def test_channels_empty(server):
     r = get(server, "/channels")
     assert r.text.strip() == "(no channels)"
-    assert get(server, "/channels", params={"format": "json"}).json() == {"channels": []}
+    empty = get(server, "/channels", params={"format": "json"}).json()
+    assert empty == {"channels": [], "text": "(no channels)"}
 
 
 def test_public_endpoints_need_no_auth(server):
@@ -1148,8 +1190,8 @@ def test_read_with_channel_param_only_reads_that_channel(clocked):
     drain(clocked, tb)
     say(clocked, tb, "in build", channel="build")
     say(clocked, tb, "in ops", channel="ops")
-    assert read_lines(clocked, ta, channel="ops") == ["#ops 14:00 bob: in ops"]
-    assert read_lines(clocked, ta) == ["#build 14:00 bob: in build"]
+    assert read_lines(clocked, ta, channel="ops") == ["#ops 14:00 m-000006 bob: in ops"]
+    assert read_lines(clocked, ta) == ["#build 14:00 m-000005 bob: in build"]
 
 
 def test_history_pages_backwards_with_before_and_limit(server):
@@ -1181,7 +1223,7 @@ def test_history_text_is_oldest_first(clocked):
     say(clocked, ta, "second")
     get(clocked, "/read", tb)
     ls = lines(get(clocked, "/history", tb, params={"limit": 2}))
-    assert ls == ["#build 14:00 alice: first", "#build 14:00 alice: second"]
+    assert ls == ["#build 14:00 m-000003 alice: first", "#build 14:00 m-000004 alice: second"]
 
 
 def test_history_does_not_move_the_cursors(server):
@@ -1354,9 +1396,9 @@ def test_rename_reply_and_new_name_is_used(clocked):
     assert r.text.strip() == "you are now alicia"
     say(clocked, ta, "after")
     assert read_lines(clocked, tb) == [
-        "#build 14:00 alice: before",
+        "#build 14:00 m-000003 alice: before",
         "#build 14:00 * alice is now alicia",
-        "#build 14:00 alicia: after",
+        "#build 14:00 m-000005 alicia: after",
     ]
     assert lines(get(clocked, "/who", ta))[0].startswith("you: alicia (")
 

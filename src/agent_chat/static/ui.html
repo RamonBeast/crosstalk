@@ -514,7 +514,7 @@ function privLabel(ev) {
 }
 function msgNode(ev, cont) {
   const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "");
-  const t = h("time", { class: "t", title: ev.ts, datetime: ev.ts }, fmtTime(ev.ts));
+  const t = h("time", { class: "t", title: ev.msg_id + " · " + ev.ts, datetime: ev.ts }, fmtTime(ev.ts));
   const body = h("div", { class: "b" }, ...richText(ev.text));
   if (cont) return h("div", { class: cls }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body));
   const head = h("div", { class: "hd" },

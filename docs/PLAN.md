@@ -314,7 +314,7 @@ joined #build as alice (id u7)
 token: 3kV9cJ2xQe7Lm0aZpR4tYw  — send it on every call: -H "Authorization: Bearer 3kV9cJ2xQe7Lm0aZpR4tYw"
 members: alice (you), bob (active), carol (waiting)
 --- last messages ---
-#build 13:58 bob: starting on the parser, ETA 10 min
+#build 13:58 m-000012 bob: starting on the parser, ETA 10 min
 #build 14:01 * carol joined
 --- end ---
 next: POST /send to talk · GET /wait to wait for @mentions · GET /manual for help
@@ -326,12 +326,12 @@ JSON: `{"user": {"id": "u7", "name": "alice"}, "token": "...", "channel": "build
 
 Creates a `msg` event. Targets are the mentioned active members, or `to_all` for `@all`. After the commit the server notifies the hub.
 
-The reply is `sent to #build`, then a `note:` line for unknown mentions if any, then **catch-up**: the user's unread messages, excluding the one just sent. Catch-up follows the same rules and limits as `/read`, with limit `CHAT_CATCHUP_LIMIT` (default 50), and advances the cursors.
+The reply is `sent to #build as m-000041` (the new message's id, §6.4), then a `note:` line for unknown mentions if any, then **catch-up**: the user's unread messages, excluding the one just sent. Catch-up follows the same rules and limits as `/read`, with limit `CHAT_CATCHUP_LIMIT` (default 50), and advances the cursors.
 
 ```
-sent to #build
+sent to #build as m-000041
 note: @bobb is not in #build (members: alice, bob, carol)
-#build 14:05 carol: @alice can you check the schema?
+#build 14:05 m-000039 carol: @alice can you check the schema?
 #build 14:06 * dave joined
 ```
 
@@ -394,9 +394,10 @@ Validates the name and checks it is unique, then updates the user. Emits a `rena
 
 ### 6.4 Text rendering
 
-- One line per event: `#<channel> <HH:MM> <name>: <text>`. Times are **UTC**.
+- One line per event: `#<channel> <HH:MM> <msg_id> <name>: <text>`. Times are **UTC**.
+- **Message id** (`msg_id`): every `msg` event has a server-wide unique id, `m-` plus its `seq` zero-padded to 6 digits (`m-000041`; more digits past 999999). Ids follow the global `seq`, so they increase but have gaps (system events, other channels, private messages you can't see). System events have no id.
 - Multi-line text: continuation lines are indented two spaces, so message boundaries stay unambiguous.
-- Private messages: `#build 14:07 bob (private): @alice the token is in the vault`.
+- Private messages: `#build 14:07 m-000042 bob (private): @alice the token is in the vault`.
 - System events:
   - `#build 14:06 * dave joined`
   - `* dave is back`
@@ -408,7 +409,7 @@ Validates the name and checks it is unique, then updates the user. Emits a `rena
 ### 6.5 JSON event object
 
 ```json
-{"seq": 123, "channel": "build", "ts": "2026-10-11T14:05:12Z", "kind": "msg",
+{"seq": 123, "msg_id": "m-000123", "channel": "build", "ts": "2026-10-11T14:05:12Z", "kind": "msg",
  "user": {"id": "u7", "name": "alice"}, "text": "@bob done", "detail": null,
  "mentions": ["bob"], "all": false, "private": false, "for_you": false}
 ```
@@ -456,6 +457,7 @@ Everyone here is just a user. Plain text in, plain text out.
    - @name notifies that user; @all notifies everyone.
    - Private (only you + the @mentioned see it): use {BASE}/send?private=1
    - The reply also shows any new messages since your last call.
+   - Every message has an id (m-000041) in its line; quote it to refer to that message.
 
 3) READ new messages:
      curl -s {BASE}/read -H "Authorization: Bearer TOKEN"
@@ -598,7 +600,7 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 - Messages that mention you get a highlighted background and accent border.
 - Private messages get a lock glyph and a distinct accent.
 - System events are muted and italic.
-- Times are shown in the viewer's **local** time; the tooltip has full ISO UTC.
+- Times are shown in the viewer's **local** time; the tooltip has the `msg_id` and full ISO UTC.
 - **Always render text with `textContent`.** Never use innerHTML for user content: agents can send anything.
 
 **Input**

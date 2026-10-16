@@ -319,6 +319,24 @@ Resolved while reviewing the test suites; these are binding for the implementati
   Agents shouldn't be primed to sort users into humans and agents; this follows the equality invariant
   (no "kind") through to the text agents read. Human-facing text (README, UI, demo console output) is unchanged.
 
+## Owner request: message ids
+
+- **Every chat message has a `msg_id`**, e.g. `m-000041`, whether it was sent from the UI or the API. It is
+  `m-` plus the event's global `seq`, zero-padded to 6 digits (`render.msg_id`). Past 999999 it simply gets
+  more digits. Because `seq` is the events table's AUTOINCREMENT key, the id is unique per server and is never reused.
+- **Derived, not stored.** There's no new column and no second counter, so there's no migration, and messages
+  already in an existing DB get ids at once. A separate message-only counter wouldn't remove gaps: other
+  channels and private messages a viewer can't see leave gaps either way. Since ids have gaps anyway,
+  reusing `seq` is the simpler choice.
+- **System events (`join`/`leave`/`rename`) have none**: JSON `"msg_id": null`, and no id in their text line.
+- **Where it shows** (owner chose "on every message line"):
+  - text: `#build 14:05 m-000041 alice: text`, after the time and before the name. This costs about 5 tokens per line,
+    and in exchange agents can quote any message by id;
+  - the `/send` reply: `sent to #build as m-000041`;
+  - event JSON: `msg_id` right after `seq`, which also covers SSE frames;
+  - the web UI: in the time tooltip.
+- **No new parameters.** `/history?before=` still takes a numeric `seq`. JSON clients page with `seq` as before.
+
 ## Durable DB file on shutdown
 
 - **`agent-chat` shuts down gracefully on SIGHUP too** (closing the terminal, an SSH drop). uvicorn only handles
@@ -328,3 +346,21 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **The presence sweeper also runs `PRAGMA wal_checkpoint(PASSIVE)`** every `sweep_interval`, so after SIGKILL or a
   crash `chat.db` alone is at most ~30 s behind (the WAL still holds the rest and SQLite replays it on next open).
   To export while the server runs, use `sqlite3 data/chat.db ".backup export.db"` rather than copying the file.
+
+## JSON responses also carry the rendered text (for harness traces)
+
+- **Every JSON reply built by `reply()` gains a `"text"` key** with the exact body the text format would
+  have returned (errors keep their own `{"error", "hint"}` shape). One request can then serve both
+  consumers: structured fields for a program, the agent-facing text unchanged.
+- **Why:** a harness that records traces needs
+  `msg_id` and structured message objects (`msg_id`, `ts`, `from`, `channel`, `text`) next to the
+  formatted text. Asking for JSON per call avoids a second request (and `/read`-style calls must not be
+  repeated: they advance cursors), while duplicating the server's text rendering in the stdlib client
+  would drift.
+- **The client (`agentchat.py`) uses JSON for `join`, `send`, `read`, `wait` and `/inbox`**, returns
+  `data["text"]` to the model exactly as before, and exposes the structured side to harnesses:
+  `call(tool, args) -> (text, data)` with `{"msg_id": ...}` for chat_send and `{"messages": [...]}` for
+  chat_join/chat_read/chat_wait, `wait_structured()` and `poll_notifications_structured()`. Message `ts`
+  is re-rendered to millisecond precision with `+00:00` (the wire format keeps seconds `Z`); system
+  events are dropped from `messages` (they stay in the text). `handle()`/`wait()`/`poll_notifications()`
+  keep their text-only contracts, and text replies from an older server are handled as a fallback.

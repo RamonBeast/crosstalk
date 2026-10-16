@@ -6,8 +6,9 @@ the time format (§6.4 "Older events"). JSON functions return plain dicts ready 
 
 JSON shapes (DECISIONS.md "JSON response shapes"):
 
-- event: §6.5 exactly — ``{"seq","channel","ts","kind","user":{"id","name"},"text","detail",
-  "mentions","all","private","for_you"}``; ``ts`` is ``YYYY-MM-DDTHH:MM:SSZ`` (seconds precision).
+- event: §6.5 exactly — ``{"seq","msg_id","channel","ts","kind","user":{"id","name"},"text","detail",
+  "mentions","all","private","for_you"}``; ``ts`` is ``YYYY-MM-DDTHH:MM:SSZ`` (seconds precision);
+  ``msg_id`` is ``m-000041`` for messages and null for system events.
 - member: ``{"id": "u7", "name": "bob", "status": "active|waiting|online|idle", "idle_minutes": int|null,
   "you": bool}``.
 - status-line endpoints (who/history/leave/name, wait timeout) add ``"unread": {"build": 3}`` and
@@ -85,6 +86,12 @@ def user_json(user: User) -> JSON:
     return {"id": user_ref(user.id), "name": user.name}
 
 
+def msg_id(seq: int) -> str:
+    """``41`` → ``"m-000041"``: a message's server-wide id, its event seq zero-padded to 6 digits
+    (more digits once seq passes 999999)."""
+    return f"m-{seq:06d}"
+
+
 def iso(ts: datetime) -> str:
     """UTC ISO-8601 with seconds precision and ``Z``: ``2026-10-11T14:05:12Z`` (§6.5)."""
     return ts.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -103,8 +110,8 @@ def use_long_dates(events: Sequence[Event], now: datetime) -> bool:
 def event_text(event: Event, long_dates: bool = False) -> str:
     """One event as text (§6.4), times in UTC as ``HH:MM`` (``MM-DD HH:MM`` when ``long_dates``):
 
-    - ``#build 14:05 alice: text`` — multi-line text: continuation lines indented two spaces
-    - ``#build 14:07 bob (private): @alice the token is in the vault``
+    - ``#build 14:05 m-000041 alice: text`` — multi-line text: continuation lines indented two spaces
+    - ``#build 14:07 m-000042 bob (private): @alice the token is in the vault``
     - ``#build 14:06 * dave joined`` / ``* dave is back`` / ``* dave left`` / ``* dave left (timed out)``
     - ``#build 14:06 * alice is now alicia`` (rename: detail = old name, user_name = new name)
     """
@@ -114,7 +121,7 @@ def event_text(event: Event, long_dates: bool = False) -> str:
     if event.kind == "msg":
         marker = " (private)" if event.private else ""
         first, *rest = (event.text or "").split("\n")
-        lines = [f"{prefix} {event.user_name}{marker}: {first}"]
+        lines = [f"{prefix} {msg_id(event.seq)} {event.user_name}{marker}: {first}"]
         lines.extend(f"  {line}" for line in rest)
         return "\n".join(lines)
     if event.kind == "join":
@@ -136,6 +143,7 @@ def event_json(event: Event) -> JSON:
     """The §6.5 event object (``all`` = ``to_all``, ``mentions`` = ``event.mentions`` as a list)."""
     return {
         "seq": event.seq,
+        "msg_id": msg_id(event.seq) if event.kind == "msg" else None,
         "channel": event.channel,
         "ts": iso(event.ts),
         "kind": event.kind,
@@ -257,9 +265,10 @@ def join_json(result: JoinResult) -> JSON:
 
 
 def send_text(result: SendResult, now: datetime) -> str:
-    """``sent to #build``, then ``note: @bobb is not in #build (members: alice, bob, carol)`` (several:
-    ``@x, @y are not in ...``) if any, then catch-up lines, then ``(N more unread — GET /read again)``."""
-    lines = [f"sent to #{result.channel}"]
+    """``sent to #build as m-000041`` (the new message's id), then
+    ``note: @bobb is not in #build (members: alice, bob, carol)`` (several: ``@x, @y are not in ...``)
+    if any, then catch-up lines, then ``(N more unread — GET /read again)``."""
+    lines = [f"sent to #{result.channel} as {msg_id(result.event.seq)}"]
     if result.unknown_mentions:
         names = ", ".join(f"@{name}" for name in result.unknown_mentions)
         verb = "is" if len(result.unknown_mentions) == 1 else "are"

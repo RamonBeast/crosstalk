@@ -758,6 +758,7 @@ def test_sse_event_frame_exact_format():
     assert lines[2].startswith("data: ")
     assert json.loads(lines[2][len("data: ") :]) == {
         "seq": 5,
+        "msg_id": "m-000005",
         "channel": "build",
         "ts": "2026-10-11T14:05:12Z",
         "kind": "msg",
@@ -779,6 +780,7 @@ def test_sse_event_frame_for_you_kind_and_whole_second_ts():
     data = json.loads(lines[2][len("data: ") :])
     assert data["ts"] == "2026-10-11T14:05:12Z"
     assert data["detail"] == "old" and data["text"] is None and data["for_you"] is True
+    assert data["msg_id"] is None  # system events are not messages
 
 
 def test_sse_event_frame_keeps_newlines_inside_one_data_line():

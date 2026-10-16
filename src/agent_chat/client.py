@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from typing import NamedTuple
 
 # --- tool schemas (PLAN.md §9.1): the single source of truth, also served at GET /tools.json ---------
@@ -188,7 +189,12 @@ class _NetworkError(Exception):
 
 
 def _error_text(resp: _Resp) -> str:
-    """Model-facing text for an HTTP error: the server's own ``error: ... — hint`` line, passed through."""
+    """Model-facing text for an HTTP error: the server's own ``error: ...`` line, passed through.
+    JSON error bodies (``{"error", "hint"}``) render in the same format."""
+    data = _json_dict(resp.body)
+    if isinstance(data, dict) and "error" in data:
+        hint = data.get("hint")
+        return f"error: {data.get('error')}" + (f" — {hint}" if hint else "")
     body = resp.body.strip()
     if body.startswith("error:"):
         return body
@@ -232,15 +238,57 @@ def _opt_str(value: object) -> str | None:
     return text or None
 
 
+def _json_dict(body: str) -> dict | None:
+    """Body parsed as a JSON object, or None when it is not one (an older server's text reply)."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ts_ms(ts: object) -> str:
+    """Server event time (ISO-8601, ``...Z``) as the trace schema wants it: millisecond precision with
+    ``+00:00``. Unparseable values pass through unchanged."""
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).isoformat(timespec="milliseconds")
+    except ValueError:
+        return str(ts)
+
+
+def _structured_message(event: object) -> dict | None:
+    """§6.5 event object -> the trace schema's structured chat message (``msg_id``, ``ts``, ``from``,
+    ``channel``, ``text``); None for system events such as joins and leaves."""
+    if not isinstance(event, dict) or event.get("kind") != "msg" or not event.get("msg_id"):
+        return None
+    user = event.get("user") or {}
+    return {
+        "msg_id": event["msg_id"],
+        "ts": _ts_ms(event.get("ts") or ""),
+        "from": user.get("name") or "",
+        "channel": event.get("channel") or "",
+        "text": event.get("text") or "",
+    }
+
+
+def _structured_messages(events: object) -> list[dict]:
+    """A JSON ``messages``/``notifications`` list -> structured messages, system events dropped."""
+    if not isinstance(events, list):
+        return []
+    return [m for m in (_structured_message(e) for e in events) if m]
+
+
 class ChatClient:
     """One client per agent; holds the token so the model never sees credentials (§9).
 
     - ``token``: reuse an existing token; ``token_file``: read the token from this file if it exists, and
       write newly issued tokens to it; ``join_key``: sent as ``key`` on token-less joins.
     - ``poll_chunk``: max seconds per server ``/wait`` call; ``wait`` loops over chunks (§9 "Behaviour").
-    - Every call uses text responses, so the returned text is what the server would print for curl
-      users. ``join`` captures a newly issued token from the ``X-Chat-Token`` header and strips the
-      ``token:`` line from its reply.
+    - Model-facing calls ask for the server's JSON format and return its rendered ``text`` field, so
+      the returned text is what the server would print for curl users; the structured fields power
+      :meth:`call`, :meth:`wait_structured` and :meth:`poll_notifications_structured` for harness
+      traces. Plain-text replies from an older server still work. ``join`` captures a newly issued
+      token from the ``X-Chat-Token`` header and strips the ``token:`` line from its reply.
     """
 
     def __init__(
@@ -284,18 +332,25 @@ class ChatClient:
         Never raises: bad arguments, HTTP errors (the server's ``error: ...`` line) and network errors
         are all returned as ``error: ...`` text for the model.
         """
+        text, _data = self.call(tool_name, arguments)
+        return text
+
+    def call(self, tool_name: str, arguments: str | dict) -> tuple[str, dict]:
+        """Like :meth:`handle`, but also returns the structured data a harness records in its trace
+        (schema v1): ``{"msg_id": ...}`` for chat_send and ``{"messages": [...]}`` for chat_join,
+        chat_read and chat_wait; ``{}`` for the rest. Never raises."""
         try:
             return self._handle(tool_name, arguments)
         except Exception as e:  # the contract is "never raises"
-            return f"error: chat client failure ({type(e).__name__}: {e})"
+            return f"error: chat client failure ({type(e).__name__}: {e})", {}
 
-    def _handle(self, tool_name: str, arguments: object) -> str:
+    def _handle(self, tool_name: str, arguments: object) -> tuple[str, dict]:
         if not self.handles(tool_name):
-            return f"error: unknown tool {tool_name!r} — chat tools are: {', '.join(sorted(TOOL_NAMES))}"
+            return f"error: unknown tool {tool_name!r} — chat tools are: {', '.join(sorted(TOOL_NAMES))}", {}
         try:
             args = _parse_arguments(arguments)
         except ValueError as e:
-            return f"error: {tool_name}: {e}"
+            return f"error: {tool_name}: {e}", {}
 
         def require(key: str) -> object:
             value = args.get(key)
@@ -305,25 +360,25 @@ class ChatClient:
 
         try:
             if tool_name == "chat_join":
-                return self.join(str(require("channel")), _opt_str(args.get("name")))
+                return self._join(str(require("channel")), _opt_str(args.get("name")))
             if tool_name == "chat_send":
                 text = require("text")
-                return self.send(
+                return self._send(
                     text if isinstance(text, str) else str(text),
                     _opt_str(args.get("channel")),
                     _as_bool(args.get("private")),
                 )
             if tool_name == "chat_read":
-                return self.read(_opt_str(args.get("channel")))
+                return self._read(_opt_str(args.get("channel")))
             if tool_name == "chat_who":
-                return self.who(_opt_str(args.get("channel")))
+                return self.who(_opt_str(args.get("channel"))), {}
             if tool_name == "chat_leave":
-                return self._leave(_opt_str(args.get("channel")))
+                return self._leave(_opt_str(args.get("channel"))), {}
         except KeyError as e:
-            return f"error: {tool_name} needs the argument {e.args[0]!r} — add it and call again"
+            return f"error: {tool_name} needs the argument {e.args[0]!r} — add it and call again", {}
         return self._chat_wait(args)  # chat_wait
 
-    def _chat_wait(self, args: dict) -> str:
+    def _chat_wait(self, args: dict) -> tuple[str, dict]:
         raw = args.get("timeout_seconds")
         if raw is None or raw == "":
             seconds = CHAT_WAIT_DEFAULT
@@ -331,29 +386,43 @@ class ChatClient:
             try:
                 seconds = float(raw)
             except (TypeError, ValueError):
-                return "error: timeout_seconds must be a number of seconds (1-3600) — fix it and call again"
+                return (
+                    "error: timeout_seconds must be a number of seconds (1-3600) — fix it and call again",
+                    {},
+                )
         seconds = min(max(seconds, 1), CHAT_WAIT_MAX)
         if not self.token:
-            return NOT_JOINED
-        messages, timeout_text, error = self._wait(seconds, _as_bool(args.get("all")))
-        if messages is not None:
-            return messages
-        return error or timeout_text or "(nothing for you)"
+            return NOT_JOINED, {}
+        text, timeout_text, error, messages = self._wait(seconds, _as_bool(args.get("all")))
+        if text is not None:
+            return text, {"messages": messages}
+        return error or timeout_text or "(nothing for you)", {"messages": messages}
 
     # -- harness hooks ------------------------------------------------------------------------------
 
     def poll_notifications(self) -> str | None:
         """``GET /inbox`` (text). None if not joined, on error, or when there is nothing new."""
+        note, _messages = self.poll_notifications_structured()
+        return note
+
+    def poll_notifications_structured(self) -> tuple[str | None, list[dict]]:
+        """``GET /inbox`` as ``(formatted note, structured messages)`` for the trace (schema v1;
+        system events such as joins stay in the note but not in the messages). ``(None, [])`` if not
+        joined, on error, or when there is nothing new."""
         if not self.token:
-            return None
+            return None, []
         try:
-            resp = self._request("GET", "/inbox")
+            resp = self._request("GET", "/inbox", want_json=True)
         except _NetworkError:
-            return None
-        body = resp.body.strip()
+            return None, []
+        data = _json_dict(resp.body)
+        if data is not None:
+            note = (data.get("text") or "").strip()
+            return (note or None), _structured_messages(data.get("notifications"))
+        body = resp.body.strip()  # older server: plain text
         if resp.status != 200 or not body:
-            return None
-        return body
+            return None, []
+        return body, []
 
     def wait(self, timeout: float = 1800, all: bool = False, events: bool = False) -> str | None:
         """Chunked long-poll: ``GET /wait?timeout=<min(poll_chunk, remaining)>`` until something arrives
@@ -361,15 +430,23 @@ class ChatClient:
 
         Wakes on a mention, a private message or ``@all``; with ``all`` on any message; with ``events``
         also on others' joins, leaves and renames (they are still delivered with the next wake-up)."""
+        text, _messages = self.wait_structured(timeout, all, events)
+        return text
+
+    def wait_structured(
+        self, timeout: float = 1800, all: bool = False, events: bool = False
+    ) -> tuple[str | None, list[dict]]:
+        """Like :meth:`wait`, but also returns the structured messages (trace schema v1)."""
         if not self.token:
-            return None
-        messages, _timeout_text, _error = self._wait(timeout, all, events)
-        return messages
+            return None, []
+        text, _timeout_text, _error, messages = self._wait(timeout, all, events)
+        return text, messages
 
     def _wait(
         self, timeout: float, all_: bool, events: bool = False
-    ) -> tuple[str | None, str | None, str | None]:
-        """Returns ``(messages, last_timeout_text, last_error)``; ``messages`` set means "something arrived".
+    ) -> tuple[str | None, str | None, str | None, list[dict]]:
+        """Returns ``(messages, last_timeout_text, last_error, structured_messages)``; ``messages`` set
+        means "something arrived".
 
         Network errors and 5xx are retried (after a pause) until the deadline, 4xx end the wait at once.
         """
@@ -391,7 +468,7 @@ class ChatClient:
                 query["events"] = "1"
             started = time.monotonic()
             try:
-                resp = self._request("GET", "/wait", query=query, timeout=chunk + WAIT_MARGIN)
+                resp = self._request("GET", "/wait", query=query, timeout=chunk + WAIT_MARGIN, want_json=True)
             except _NetworkError as e:
                 error = str(e)
                 self._sleep_until(deadline, RETRY_PAUSE)
@@ -401,18 +478,30 @@ class ChatClient:
                 self._sleep_until(deadline, RETRY_PAUSE)
                 continue
             if resp.status >= 400:
-                return None, None, _error_text(resp)
+                return None, None, _error_text(resp), []
             error = None
-            body = resp.body.strip()
-            if resp.headers.get("X-Chat-Timeout"):
-                timeout_text = re.sub(
-                    r"\(nothing for you in [\d.]+s\)", f"(nothing for you in {total:g}s)", body, count=1
-                )
-            elif body:
-                return body, None, None
+            data = _json_dict(resp.body)
+            if data is not None:
+                if data.get("timeout"):
+                    timeout_text = re.sub(
+                        r"\(nothing for you in [\d.]+s\)",
+                        f"(nothing for you in {total:g}s)",
+                        data.get("text") or "",
+                        count=1,
+                    )
+                elif data.get("text"):
+                    return data["text"], None, None, _structured_messages(data.get("messages"))
+            else:  # older server: plain text
+                body = resp.body.strip()
+                if resp.headers.get("X-Chat-Timeout"):
+                    timeout_text = re.sub(
+                        r"\(nothing for you in [\d.]+s\)", f"(nothing for you in {total:g}s)", body, count=1
+                    )
+                elif body:
+                    return body, None, None, []
             if time.monotonic() - started < 0.2:  # an instant "nothing": don't spin
                 self._sleep_until(deadline, 0.2)
-        return None, timeout_text, error
+        return None, timeout_text, error, []
 
     @staticmethod
     def _sleep_until(deadline: float, pause: float) -> None:
@@ -430,38 +519,82 @@ class ChatClient:
     def join(self, channel: str, name: str | None = None) -> str:
         """``POST /join``; stores a newly issued token (and writes ``token_file``). Returns the join reply
         as text for the model, with the ``token:`` line removed."""
+        text, _data = self._join(channel, name)
+        return text
+
+    def _join(self, channel: str, name: str | None) -> tuple[str, dict]:
         if not self.token and not name:
-            return "error: name is required on your first join — call chat_join with channel and a short name"
+            return (
+                "error: name is required on your first join — call chat_join with channel and a short name"
+                " for yourself first",
+                {},
+            )
         form = {"channel": channel}
         if name:
             form["name"] = name
         if self.join_key and not self.token:
             form["key"] = self.join_key
         try:
-            resp = self._request("POST", "/join", form=form)
+            resp = self._request("POST", "/join", form=form, want_json=True)
         except _NetworkError as e:
-            return str(e)
+            return str(e), {}
         if resp.status >= 400:
-            return _error_text(resp)
+            return _error_text(resp), {}
         issued = (resp.headers.get("X-Chat-Token") or "").strip()
         if issued:
             self.token = issued
             self._save_token(issued)
-        lines = [ln for ln in resp.body.splitlines() if not ln.lstrip().lower().startswith("token:")]
-        return "\n".join(lines).strip() or "(joined)"
+
+        def clean(body: str) -> str:
+            lines = [ln for ln in body.splitlines() if not ln.lstrip().lower().startswith("token:")]
+            return "\n".join(lines).strip() or "(joined)"
+
+        data = _json_dict(resp.body)
+        if data is None:  # older server: plain text
+            return clean(resp.body), {}
+        return clean(data.get("text") or ""), {"messages": _structured_messages(data.get("messages"))}
 
     def send(self, text: str, channel: str | None = None, private: bool = False) -> str:
-        """``POST /send``; returns the reply text (``sent to #...`` plus catch-up)."""
+        """``POST /send``; returns the reply text (``sent to #... as m-000041`` plus catch-up)."""
+        out, _data = self._send(text, channel, private)
+        return out
+
+    def _send(self, text: str, channel: str | None, private: bool) -> tuple[str, dict]:
         query = {}
         if channel:
             query["channel"] = channel
         if private:
             query["private"] = "1"
-        return self._call("POST", "/send", query=query, json_body={"text": text})
+        try:
+            resp = self._request("POST", "/send", query=query, json_body={"text": text}, want_json=True)
+        except _NetworkError as e:
+            return str(e), {}
+        if resp.status >= 400:
+            return _error_text(resp), {}
+        data = _json_dict(resp.body)
+        if data is None:  # older server: plain text
+            return resp.body.rstrip() or "(no output)", {}
+        sent = data.get("sent") or {}
+        msg_id = sent.get("msg_id")
+        return (data.get("text") or "(no output)"), ({"msg_id": msg_id} if msg_id else {})
 
     def read(self, channel: str | None = None) -> str:
         """``GET /read``; returns the reply text."""
-        return self._call("GET", "/read", query={"channel": channel} if channel else None)
+        out, _data = self._read(channel)
+        return out
+
+    def _read(self, channel: str | None) -> tuple[str, dict]:
+        query = {"channel": channel} if channel else None
+        try:
+            resp = self._request("GET", "/read", query=query, want_json=True)
+        except _NetworkError as e:
+            return str(e), {}
+        if resp.status >= 400:
+            return _error_text(resp), {}
+        data = _json_dict(resp.body)
+        if data is None:  # older server: plain text
+            return resp.body.rstrip() or "(no output)", {}
+        return (data.get("text") or "(no output)"), {"messages": _structured_messages(data.get("messages"))}
 
     def who(self, channel: str | None = None) -> str:
         """``GET /who``; returns the reply text."""
@@ -509,13 +642,15 @@ class ChatClient:
         form: dict | None = None,
         json_body: dict | None = None,
         timeout: float = REQUEST_TIMEOUT,
+        want_json: bool = False,
     ) -> _Resp:
         """One HTTP request. HTTP error statuses come back as a ``_Resp``; unreachable servers raise
-        ``_NetworkError``."""
+        ``_NetworkError``. ``want_json`` asks for the server's JSON format (§6.1): structured fields
+        plus the rendered text under ``"text"``."""
         url = self.base_url + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        headers = {"Accept": "text/plain"}
+        headers = {"Accept": "application/json" if want_json else "text/plain"}
         data = None
         if form is not None:
             data = urllib.parse.urlencode(form).encode("utf-8")
