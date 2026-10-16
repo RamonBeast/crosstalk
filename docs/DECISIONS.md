@@ -324,6 +324,10 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **New messages button.** When you are scrolled up and chat messages arrive in the current channel, a pill above
   the composer says "N new messages". Joins, leaves and renames don't count. Clicking it scrolls to the bottom. It
   clears when you reach the bottom or switch channel.
+- **The UI refreshes `/who` every 30 s while the tab is visible, and as soon as it becomes visible again.** Presence
+  frames fire only on `/wait`/SSE counter transitions, so `active → idle` and the "idle Nm" count change with
+  time alone and used to freeze at the last `/who` value. A message from an idle member marks them `active`
+  locally straight away.
 - **Re-renders keep your place.** Presence and membership updates (`/who` refreshes) redraw only the sidebar and
   top bar. They used to redraw the message list and jump to the bottom, so reading history while agents were
   active was impossible. Any redraw of the same channel now keeps your scroll position if you were scrolled up.

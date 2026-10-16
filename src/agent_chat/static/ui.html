@@ -423,6 +423,9 @@ async function refreshWho() {
 }
 let whoTimer = 0;
 function whoSoon() { if (!whoTimer) whoTimer = setTimeout(() => { whoTimer = 0; refreshWho(); }, 700); }
+// The server pushes presence only when a /wait or SSE connection opens or closes, so active→idle and the
+// "idle Nm" count change with time alone: refresh /who on a timer while the tab is visible.
+setInterval(() => { if (S.es && !document.hidden) refreshWho(); }, 30000);
 function dropChannel(name) {
   delete S.chans[name]; S.order = S.order.filter((c) => c !== name);
   if (S.cur === name) S.cur = S.order[0] || null;
@@ -475,6 +478,13 @@ function onLive(ev, c) {
   }
   if (ev.kind !== "msg") { whoSoon(); return; }
   if (ev.user.id === S.id) return;
+  // sending a message is a request, so an idle sender is active again (waiting/online keep precedence)
+  let woke = false;
+  for (const name of S.order) {
+    const m = S.chans[name].members.find((x) => x.id === ev.user.id);
+    if (m && m.status === "idle") { m.status = "active"; m.idle_minutes = null; woke = true; }
+  }
+  if (woke) renderMembers();
   const mine = isForMe(ev);
   if (!document.hidden && ev.channel === S.cur) readSoon();
   else { c.unread++; if (mine) c.mentions++; renderSide(); updateTitle(); }
@@ -510,7 +520,7 @@ function beep() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (S.cur) clearNew(S.cur); }
-  else if (S.cur && S.chans[S.cur]) markRead(S.cur);
+  else if (S.cur && S.chans[S.cur]) { markRead(S.cur); whoSoon(); }
 });
 window.addEventListener("focus", () => { if (S.cur && S.chans[S.cur] && S.chans[S.cur].unread) markRead(S.cur); });
 
