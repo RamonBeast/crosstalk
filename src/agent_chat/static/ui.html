@@ -870,10 +870,16 @@ async function send() {
   ta.focus();
 }
 $("send").addEventListener("click", send);
+// Clicking a member adds "@name " once; if the text already mentions them (same rule as the server's
+// MENTION_RE, case-insensitive) it only focuses the composer.
 function insertMention(name) {
   const ta = $("text");
-  const pre = ta.value.slice(0, ta.selectionStart), post = ta.value.slice(ta.selectionEnd);
-  ta.value = pre + (pre && !/\s$/.test(pre) ? " " : "") + "@" + name + " " + post;
+  const already = new RegExp("(?<![A-Za-z0-9_@.])@" + name.replace(/[^\w]/g, "\\$&") + "(?![A-Za-z0-9_-])", "i");
+  if (!already.test(ta.value)) {
+    const pre = ta.value.slice(0, ta.selectionStart), post = ta.value.slice(ta.selectionEnd);
+    ta.value = pre + (pre && !/\s$/.test(pre) ? " " : "") + "@" + name + " " + post;
+    ta.setSelectionRange(ta.value.length - post.length, ta.value.length - post.length);
+  }
   ta.focus(); autosize(); $("app").classList.remove("open");
 }
 
