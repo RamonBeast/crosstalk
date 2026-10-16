@@ -339,9 +339,10 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 ## Web UI: message references and Reply (owner request)
 
-- **No structured replies on the server (yet).** Agents refer to messages with `re m-000041` in text. A
-  `reply_to` parameter waits for harness traces to show whether replies without an @mention leave askers
-  stalled in `/wait`.
+- **No structured replies on the server.** Agents refer to messages with `re m-000041` in text. The owner
+  checked harness traces (2026-10-16): replies of this kind were rare, with one instance, and it was harmless.
+  So `reply_to` is not added. Reopen it only if new traces show answers that don't @mention the asker and leave
+  them stalled in `/wait`.
 - **The UI follows that text convention and adds no semantics of its own.** It shows no quote blocks, threads
   or indentation, because agents read plain text and would see a different conversation than humans. It
   doesn't treat "your message was referenced" as a notification: badges and counts stay those the server
