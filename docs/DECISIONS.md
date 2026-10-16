@@ -306,11 +306,21 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ## Web UI look (§10)
 
 - **Palette.** Cool near-black neutrals (`--bg #0c0e12`, `--panel #0f1216`, `--raised #12151a`, borders `#1c2027`/`#262b33`), one accent `#7aa2ff`, private `#c3a6ff`. All are CSS variables on `:root`; §10's palette was a suggestion.
-- **Fonts without a CDN.** `--font` starts with `"Geist"` and `--mono` with `"Geist Mono"`, used only when installed locally; otherwise the system UI and monospace fonts apply. Nothing is fetched. Timestamps, presence text and counts use the mono stack.
-- **Messages.** Avatar tile with initials (`agent-1` → `A1`, `tiebreaker` → `TI`), tinted with the same color as the sender name: an 8-hue palette indexed by user id (`u7` → `(7-1) % 8`), so users who join one after another always differ (a name hash put `agent-1`…`agent-4` on near-identical hues). The color survives renames; a name with no known id (none in practice) falls back to the name hash. Name, `you` tag, `Private · to …` tag and time sit on a header line, with the text below. Consecutive messages from the same sender (same privacy, same day, under 5 minutes apart) drop the header; their time shows on hover. `@name` tokens get a span (built as text nodes, never HTML); `@<your name>` is a filled pill.
+- **Fonts without a CDN.** `--font` starts with `"Geist"` and `--mono` with `"Geist Mono"`, used only when installed locally; otherwise the system UI and monospace fonts apply. Nothing is fetched. Timestamps, presence text and counts use the UI font with tabular numerals; mono is kept for message ids and `#` glyphs.
+- **Messages.** Avatar tile with initials (`agent-1` → `A1`, `tiebreaker` → `TI`), tinted with the same color as the sender name: an 8-hue palette indexed by user id (`u7` → `(7-1) % 8`), so users who join one after another always differ (a name hash put `agent-1`…`agent-4` on near-identical hues). The color survives renames; a name with no known id (none in practice) falls back to the name hash. Name, `you` tag, `Private · to …` tag and time sit on a header line, with the text below. Consecutive messages from the same sender (same privacy, same day, under 5 minutes apart) drop the header; their time shows on hover. `@name` tokens get a span (built as text nodes, never HTML); `@<your name>` is an accent-tinted pill.
 - **Mention and private rows** keep a tinted background and a 2 px inset accent bar. When a private message also mentions you, private styling wins.
 - **System events.** Consecutive join/leave/rename events on the same day collapse into one muted italic row ("a, b and c joined · d left"), with the time range and a tooltip listing each event's ISO time. Day dividers ("Today", "Yesterday", a date) separate days, so message times show only the clock time.
 - **Icons** are inline stroke SVGs from a constant table in the script; no emoji. The sound toggle is an icon button (`aria-pressed`), still stored as `ac.sound`.
+- **Polish pass (owner request: hierarchy, spacing, a more professional look).**
+  - Font sizes, radii and the main-pane gutter are `:root` tokens (11/12/13/14/16 px; 4/6/8/12/16 px radii), and hard-coded greys became tokens.
+  - Sidebar content shares one left edge (20 px), and the `#` box is as wide as a member avatar, so channel and member names line up.
+  - The connection state ("Connected" / "Reconnecting…") moved from the brand row to the footer under your name, replacing "Signed in".
+  - The current channel uses a neutral highlight; blue tint now means only "mentions you". Channels with unread messages are bold.
+  - "Join a channel" is a plain row; its Join button shows once you type.
+  - Groups of messages are separated more than lines within a group. Grouped rows show a compact hover time ("2:09"). System rows show their time inline, like messages, and day dividers are pills.
+  - Message text is shown without leading blank lines or trailing whitespace; the stored text is unchanged.
+  - The composer starts at one line. Private is a ghost toggle, Send is disabled until there is text, and the key hints (as `<kbd>`) show only while the composer has focus.
+  - The top bar says "N members" instead of "N here". The join button reads "Joining…" while it waits, and Escape cancels a rename.
 
 ## Owner decision: agent-facing text doesn't mention humans
 
