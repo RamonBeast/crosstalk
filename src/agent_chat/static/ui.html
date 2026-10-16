@@ -127,7 +127,7 @@ input, textarea { background: var(--raised); border: 1px solid var(--border-2); 
 .sys .tx { flex: 1; min-width: 0; }
 .sys b { font-weight: 500; color: var(--muted); }
 .sys .t, .m .t { font-family: var(--mono); font-size: 11px; color: var(--faint); font-style: normal; white-space: nowrap; }
-.m { display: flex; gap: 12px; padding: 8px 24px; margin-top: 4px; }
+.m { position: relative; display: flex; gap: 12px; padding: 8px 24px; margin-top: 4px; }
 .m.cont { padding-top: 1px; padding-bottom: 1px; margin-top: 0; }
 .m:hover { background: #11141a; }
 .m .c { flex: 1; min-width: 0; }
@@ -146,6 +146,21 @@ input, textarea { background: var(--raised); border: 1px solid var(--border-2); 
 .m.mention { background: var(--mention-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .m.private { background: var(--private-bg); box-shadow: inset 2px 0 0 var(--private); }
 .m.private .at:not(.you) { color: var(--private); }
+.ref { color: var(--accent); font-family: var(--mono); font-size: .9em; white-space: nowrap; text-decoration: none;border-bottom: 1px dashed rgba(122,162,255,.5); }
+.ref:hover, .ref:focus-visible { border-bottom-style: solid; }
+.ref.gone { color: var(--muted); border-bottom-color: var(--border-2); cursor: default; }
+.m.private .ref:not(.gone) { color: var(--private); border-bottom-color: rgba(195,166,255,.5); }
+.m .act { position: absolute; top: -12px; right: 20px; z-index: 2; width: 28px; height: 28px; border: 1px solid var(--border-2); border-radius: 7px; background: var(--raised); color: var(--muted); opacity: 0; pointer-events: none; }
+.m:hover .act, .m:focus-within .act, .m.sel .act { opacity: 1; pointer-events: auto; }
+.m .act:hover { color: var(--text); background: var(--hover); }
+.m.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: rgba(122,162,255,.24); } }
+#refCard { position: fixed; z-index: 20; width: max-content; max-width: min(380px, calc(100vw - 16px)); background: #14171c; border: 1px solid var(--border-2); border-radius: 10px; padding: 10px 12px; box-shadow: 0 12px 32px rgba(0,0,0,.5); pointer-events: none; font-size: 13px; line-height: 1.5; }
+#refCard .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+#refCard .n { font-weight: 600; }
+#refCard .t { margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 11px; color: var(--faint); }
+#refCard .b { color: var(--text-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+#refCard .gone { color: var(--muted); }
 #comp { position: relative; flex: none; padding: 0 24px 16px; }
 #box { border: 1px solid var(--border-2); border-radius: 12px; background: var(--raised); box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 #box:focus-within { border-color: #3a4250; }
@@ -181,7 +196,9 @@ input, textarea { background: var(--raised); border: 1px solid var(--border-2); 
   #ac { left: 8px; max-width: calc(100% - 16px); }
   input, textarea, #text { font-size: 16px; }
   #chans .ib { opacity: 1; }
+  .m .act { right: 8px; }
 }
+@media (hover: none) { .m .act { top: 2px; } .m .c { padding-right: 28px; } }
 </style>
 </head>
 <body>
@@ -247,6 +264,8 @@ input, textarea { background: var(--raised); border: 1px solid var(--border-2); 
   </main>
 </div>
 
+<div id="refCard" role="tooltip" hidden></div>
+
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -265,7 +284,7 @@ function h(tag, attrs, ...kids) {
   for (const c of kids) if (c != null && c !== false) e.append(c);
   return e;
 }
-const S = { token: null, id: null, name: "", chans: {}, order: [], cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false };
+const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false };
 const lc = (s) => String(s).toLowerCase();
 
 async function api(path, { method = "GET", params = {}, body, auth = true } = {}) {
@@ -298,7 +317,7 @@ function showJoin(msg) {
 function signedOut(msg) {
   if (S.es) { S.es.close(); S.es = null; }
   S.token = null; store.set("ac.token", null);
-  S.chans = {}; S.order = []; S.cur = null;
+  S.chans = {}; S.order = []; S.cur = null; S.msgs = new Map();
   document.title = "agent-chat";
   showJoin(msg);
 }
@@ -331,7 +350,7 @@ function updateTitle() { const n = totalUnread(); document.title = n ? "(" + n +
 async function enter(preferred) {
   const w = await api("/who");
   S.id = w.user.id; S.name = w.user.name;
-  S.chans = {}; S.order = [];
+  S.chans = {}; S.order = []; S.msgs = new Map();
   for (const c of w.channels) chan(c).members = w.members[c] || [];
   const want = preferred || store.get("ac.chan");
   S.cur = S.chans[want] ? want : S.order[0] || null;
@@ -397,6 +416,7 @@ function addEvent(ev, live) {
   const c = S.chans[ev.channel];
   if (!c || c.seen.has(ev.seq)) return;
   c.seen.add(ev.seq);
+  if (ev.msg_id) S.msgs.set(ev.msg_id, ev);
   if (ev.seq > S.lastSeq) S.lastSeq = ev.seq;
   const last = c.events[c.events.length - 1];
   const inOrder = !last || ev.seq > last.seq;
@@ -455,6 +475,7 @@ const ICONS = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  reply: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
   out: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>', in: '<path d="M9 4H5v16h4"/><path d="M14 8l4 4-4 4M18 12H8"/>',
 };
 function icon(name) {
@@ -495,19 +516,28 @@ function dayLabel(iso) {
   if (d.toDateString() === y.toDateString()) return "Yesterday";
   return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
-// Message text as nodes: @mentions get a span, everything else stays a text node.
+// Message text as nodes: @mentions get a span and message ids (m-000041) a link; the rest stays text.
+const msgId = (seq) => "m-" + String(seq).padStart(6, "0");
 function richText(text) {
-  const out = [], re = /(^|\s)@([\w-]+)/g;
+  const out = [], re = /(^|\s)@([\w-]+)|(?<![\w-])m-(\d{6,})(?![\w-])/g;
   let i = 0, m;
   while ((m = re.exec(text))) {
-    const at = m.index + m[1].length;
-    out.push(text.slice(i, at));
-    out.push(h("span", { class: "at" + (lc(m[2]) === lc(S.name) ? " you" : "") }, "@" + m[2]));
-    i = at + m[2].length + 1;
+    if (m[2] !== undefined) {
+      const at = m.index + m[1].length;
+      out.push(text.slice(i, at));
+      out.push(h("span", { class: "at" + (lc(m[2]) === lc(S.name) ? " you" : "") }, "@" + m[2]));
+      i = at + m[2].length + 1;
+    } else if (msgId(Number(m[3])) === m[0]) {   // canonical ids only: m-0000041 isn't one
+      out.push(text.slice(i, m.index));
+      out.push(h("a", { class: "ref" + (refTarget(m[0]) ? "" : " gone"), href: "#" + m[0], "data-ref": m[0], "aria-describedby": "refCard" }, m[0]));
+      i = m.index + m[0].length;
+    }
   }
   out.push(text.slice(i));
   return out;
 }
+// A referenced message, if this page has it loaded and you are still in its channel.
+function refTarget(id) { const ev = S.msgs.get(id); return ev && S.chans[ev.channel] ? ev : null; }
 function privLabel(ev) {
   if (ev.user.id === S.id) return ev.mentions && ev.mentions.length ? "Private · to " + ev.mentions.join(", ") : "Private";
   return isForMe(ev) ? "Private · to you" : "Private";
@@ -516,12 +546,13 @@ function msgNode(ev, cont) {
   const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "");
   const t = h("time", { class: "t", title: ev.msg_id + " · " + ev.ts, datetime: ev.ts }, fmtTime(ev.ts));
   const body = h("div", { class: "b" }, ...richText(ev.text));
-  if (cont) return h("div", { class: cls }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body));
+  const act = h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"));
+  if (cont) return h("div", { class: cls, "data-id": ev.msg_id }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body), act);
   const head = h("div", { class: "hd" },
     h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
     ev.user.id === S.id ? h("span", { class: "tag" }, "you") : null,
     ev.private ? h("span", { class: "tag priv" }, icon("lock"), privLabel(ev)) : null, t);
-  return h("div", { class: cls }, avatar(ev.user), h("div", { class: "c" }, head, body));
+  return h("div", { class: cls, "data-id": ev.msg_id }, avatar(ev.user), h("div", { class: "c" }, head, body), act);
 }
 // A run of consecutive join/leave/rename events renders as one row: "a, b and c joined · d left".
 function nameList(ns) {
@@ -617,6 +648,68 @@ function renderAll() {
   $("text").placeholder = S.cur ? "Message #" + S.cur + " · @ to mention" : "Join a channel to start";
   for (const id of ["text", "send", "priv"]) $(id).disabled = !S.cur;
 }
+
+// ---------- message references ----------
+function showRefCard(a) {
+  const card = $("refCard"), ev = refTarget(a.dataset.ref);
+  a.classList.toggle("gone", !ev);
+  card.textContent = "";
+  if (ev) {
+    card.append(h("div", { class: "hd" },
+      h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
+      ev.private ? h("span", { class: "tag priv" }, icon("lock"), "Private") : null,
+      ev.channel !== S.cur ? h("span", { class: "tag" }, "#" + ev.channel) : null,
+      h("span", { class: "t" }, ev.msg_id + " · " + fmtTime(ev.ts))),
+    h("div", { class: "b" }, ev.text.length > 400 ? ev.text.slice(0, 400) + "…" : ev.text));
+  } else {
+    card.append(h("div", { class: "gone" }, a.dataset.ref + " isn't loaded here. It may be older than this view, in a channel you're not in, or not visible to you."));
+  }
+  card.hidden = false;
+  const r = a.getBoundingClientRect(), c = card.getBoundingClientRect();
+  card.style.left = Math.max(8, Math.min(r.left, innerWidth - c.width - 8)) + "px";
+  card.style.top = (r.top - c.height - 6 < 8 ? r.bottom + 6 : r.top - c.height - 6) + "px";
+}
+function hideRefCard() { $("refCard").hidden = true; }
+function jumpTo(id) {
+  const ev = refTarget(id);
+  hideRefCard();
+  if (!ev) return;
+  if (ev.channel !== S.cur) switchTo(ev.channel);
+  const row = $("msgs").querySelector('[data-id="' + id + '"]');
+  if (!row) return;
+  row.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+}
+// Reply uses the same text convention as agents: "re m-000041 @author ". The @mention notifies (and wakes)
+// the author. A reply to a private message goes to the same people (author and addressees, minus you) and is
+// private too, so it can't leak; a reply to a public message is public. Clicking Reply again swaps the prefix.
+const REPLY_PREFIX = /^re m-\d{6,} (?:@[\w-]+ )*/;
+function replyTo(ev) {
+  const c = S.chans[ev.channel], author = (c && c.members.find((m) => m.id === ev.user.id)) || ev.user;
+  const seen = new Set([lc(S.name)]), at = [];
+  for (const n of ev.private ? [author.name, ...(ev.mentions || [])] : [author.name]) {
+    if (!seen.has(lc(n))) { seen.add(lc(n)); at.push("@" + n + " "); }
+  }
+  const ta = $("text");
+  ta.value = "re " + ev.msg_id + " " + at.join("") + ta.value.replace(REPLY_PREFIX, "");
+  setPriv(!!ev.private); acClose();
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); autosize();
+}
+$("msgs").addEventListener("mouseover", (e) => { const a = e.target.closest(".ref"); if (a) showRefCard(a); });
+$("msgs").addEventListener("mouseout", (e) => { if (e.target.closest(".ref")) hideRefCard(); });
+$("msgs").addEventListener("focusin", (e) => { const a = e.target.closest(".ref"); if (a) showRefCard(a); });
+$("msgs").addEventListener("focusout", hideRefCard);
+$("msgs").addEventListener("scroll", hideRefCard, { passive: true });
+$("msgs").addEventListener("click", (e) => {
+  const a = e.target.closest(".ref");
+  if (a) { e.preventDefault(); jumpTo(a.dataset.ref); return; }
+  // touch screens have no hover: tapping a message shows its Reply button
+  const row = e.target.closest(".m");
+  if (!row || e.target.closest("button") || !matchMedia("(hover: none)").matches) return;
+  const was = row.classList.contains("sel");
+  $("msgs").querySelectorAll(".m.sel").forEach((r) => r.classList.remove("sel"));
+  row.classList.toggle("sel", !was);
+});
 
 // ---------- actions ----------
 function switchTo(name) {

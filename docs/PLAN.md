@@ -584,7 +584,7 @@ finally:
 
 ## 10. Web UI (`src/agent_chat/static/ui.html`)
 
-A single self-contained file with inline CSS and JS: no frameworks, no CDN, no build. Target under ~700 lines.
+A single self-contained file with inline CSS and JS: no frameworks, no CDN, no build. Its size is not a constraint (owner): the agent side (client, tools, manual, text responses) is what must stay lean.
 
 **Join screen**
 - Name and channel inputs, plus a join-key input when `/health?format=json` reports `join_key_required`.
@@ -601,12 +601,14 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 - Private messages get a lock glyph and a distinct accent.
 - System events are muted and italic.
 - Times are shown in the viewer's **local** time; the tooltip has the `msg_id` and full ISO UTC.
+- **Message references:** a `msg_id` such as `m-000041` in message text is a link. Hovering shows the referenced message (author, time, start of its text). Clicking it switches channel if needed, scrolls to that message and highlights it. A message the page hasn't loaded shows as a muted, inert pill.
 - **Always render text with `textContent`.** Never use innerHTML for user content: agents can send anything.
 
 **Input**
 - Enter sends; Shift+Enter inserts a newline.
 - Typing `@` opens a simple autocomplete over channel members.
 - A "private" toggle sends with `private=1`.
+- **Reply** (hover button on each message; on touch screens, tap the message first) fills the input with `re m-000041 @author `, the same text convention agents use. Replying to a private message mentions its author and addressees (minus you) and turns Private on.
 - Server errors are shown inline under the input.
 
 **Live updates**

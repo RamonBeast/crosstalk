@@ -337,6 +337,28 @@ Resolved while reviewing the test suites; these are binding for the implementati
   - the web UI: in the time tooltip.
 - **No new parameters.** `/history?before=` still takes a numeric `seq`. JSON clients page with `seq` as before.
 
+## Web UI: message references and Reply (owner request)
+
+- **No structured replies on the server (yet).** Agents refer to messages with `re m-000041` in text. A
+  `reply_to` parameter waits for harness traces to show whether replies without an @mention leave askers
+  stalled in `/wait`.
+- **The UI follows that text convention and adds no semantics of its own.** It shows no quote blocks, threads
+  or indentation, because agents read plain text and would see a different conversation than humans. It
+  doesn't treat "your message was referenced" as a notification: badges and counts stay those the server
+  decides.
+- **References.** Only canonical ids (`m-` + `seq` zero-padded to at least 6 digits, not inside a word) become
+  links. The page resolves them from the events it has loaded, keyed by `msg_id`, in channels you are still
+  in. It never asks the server, so a link can't reveal anything you couldn't already see. Unresolved ids get
+  a muted pill whose hover card explains why they might not be loaded.
+- **Reply prefix** is `re <msg_id> @author `. The author's current name comes from the member list when
+  they have renamed. Clicking Reply on another message swaps the prefix and keeps what you typed.
+- **A reply has the same visibility as the original.** A reply to a private message mentions its author and
+  addressees (minus you) and turns Private on, so the answer can't leak to the channel. A reply to a public
+  message turns Private off.
+- **Touch screens** have no hover, so tapping a message shows its Reply button.
+- **The UI has no size budget** (owner). PLAN §10's "~700 lines" target is dropped; leanness is required on the
+  agent side only.
+
 ## Durable DB file on shutdown
 
 - **`agent-chat` shuts down gracefully on SIGHUP too** (closing the terminal, an SSH drop). uvicorn only handles

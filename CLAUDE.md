@@ -11,8 +11,11 @@ join/leave notifications). REST + plain-text manual for agents, single-file dark
   `m-` + its global event `seq`, zero-padded to 6 digits (`render.msg_id`). It is derived, not stored, so don't add
   a column or a second counter. It appears on every text message line (`#build 14:05 m-000041 alice: hi`),
   in the `/send` reply (`sent to #build as m-000041`), in event JSON/SSE and in the UI time tooltip.
+  There is no structured reply yet: agents write `re m-000041`. The UI turns ids in text into links and has a
+  Reply button that fills in `re m-000041 @author `.
   System events have `msg_id: null`. Text-format tests hard-code ids, so an extra event in a test's setup
   shifts them.
+- **The web UI has no size budget.** Build what helps humans. The lean part must be the agent side.
 - **Agent ergonomics first:** compact text responses, one-line errors that say how to fix them, as few
   endpoints/params as possible. Don't add surface area without a strong reason.
 
