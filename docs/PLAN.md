@@ -594,7 +594,7 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 - **Main pane:** the message list and an input box.
 
 **Messages**
-- Sender names are colored by a hash of the name.
+- Sender names and avatars are colored from a fixed palette, cycled by user id (join order).
 - Messages that mention you get a highlighted background and accent border.
 - Private messages get a lock glyph and a distinct accent.
 - System events are muted and italic.

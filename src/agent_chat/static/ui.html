@@ -470,14 +470,21 @@ function hue(name) {
   for (let i = 0; i < name.length; i++) x = (x * 31 + name.charCodeAt(i)) >>> 0;
   return x % 360;
 }
-function nameColor(name) { return "hsl(" + hue(name) + ", 60%, 80%)"; }
+// Users cycle through a fixed palette by id (ids are assigned in join order, so neighbours differ);
+// a user with no known id falls back to a name hash.
+const HUES = [218, 30, 145, 330, 180, 48, 265, 0];
+function userHue(u) {
+  const m = /^u(\d+)$/.exec(u.id || "");
+  return HUES[(m ? Number(m[1]) - 1 : hue(u.name)) % HUES.length];
+}
+function nameColor(u) { return "hsl(" + userHue(u) + ", 60%, 80%)"; }
 function initials(name) {
   const p = name.split(/[-_]+/).filter(Boolean);
   return (p.length > 1 ? p[0][0] + p[p.length - 1][0] : name.slice(0, 2)).toUpperCase();
 }
-function avatar(name, cls, ...kids) {
-  const u = hue(name);
-  return h("span", { class: "av " + (cls || ""), "aria-hidden": "true", style: "background:hsl(" + u + ",32%,19%);color:hsl(" + u + ",70%,76%)" }, initials(name), ...kids);
+function avatar(user, cls, ...kids) {
+  const u = userHue(user);
+  return h("span", { class: "av " + (cls || ""), "aria-hidden": "true", style: "background:hsl(" + u + ",32%,19%);color:hsl(" + u + ",70%,76%)" }, initials(user.name), ...kids);
 }
 function fmtTime(iso) { return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 function dayKey(iso) { return new Date(iso).toDateString(); }
@@ -511,10 +518,10 @@ function msgNode(ev, cont) {
   const body = h("div", { class: "b" }, ...richText(ev.text));
   if (cont) return h("div", { class: cls }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body));
   const head = h("div", { class: "hd" },
-    h("span", { class: "n", style: "color:" + nameColor(ev.user.name) }, ev.user.name),
+    h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
     ev.user.id === S.id ? h("span", { class: "tag" }, "you") : null,
     ev.private ? h("span", { class: "tag priv" }, icon("lock"), privLabel(ev)) : null, t);
-  return h("div", { class: cls }, avatar(ev.user.name), h("div", { class: "c" }, head, body));
+  return h("div", { class: cls }, avatar(ev.user), h("div", { class: "c" }, head, body));
 }
 // A run of consecutive join/leave/rename events renders as one row: "a, b and c joined · d left".
 function nameList(ns) {
@@ -576,7 +583,7 @@ function renderMsgs() {
 }
 function renderSide() {
   $("meName").textContent = S.name;
-  $("meAv").replaceWith(Object.assign(avatar(S.name || "?"), { id: "meAv" }));
+  $("meAv").replaceWith(Object.assign(avatar({ id: S.id, name: S.name || "?" }), { id: "meAv" }));
   const ul = $("chans");
   ul.textContent = "";
   for (const name of S.order) {
@@ -597,11 +604,11 @@ function renderMembers() {
   if (!c) return;
   for (const m of c.members) {
     ul.append(h("li", null,
-      avatar(m.name, "sm", h("span", { class: "dot " + m.status })),
+      avatar(m, "sm", h("span", { class: "dot " + m.status })),
       h("button", { class: "mn", title: "Mention " + m.name, onclick: () => insertMention(m.name) }, m.name, m.you ? h("span", null, " (you)") : null),
       h("span", { class: "st " + m.status }, statusText(m))));
   }
-  c.members.filter((m) => !m.you).slice(0, 4).forEach((m) => stack.append(avatar(m.name, "sm")));
+  c.members.filter((m) => !m.you).slice(0, 4).forEach((m) => stack.append(avatar(m, "sm")));
 }
 function renderAll() {
   renderSide(); renderMembers(); renderMsgs(); updateTitle();
@@ -709,12 +716,12 @@ function acUpdate() {
   acRender();
 }
 function acRender() {
-  const box = $("ac");
+  const box = $("ac"), mem = S.chans[S.cur].members;
   box.textContent = ""; box.hidden = false;
   S.ac.items.forEach((n, i) => box.append(h("button", {
     type: "button", role: "option", class: i === S.ac.sel ? "sel" : "",
     onmousedown: (e) => { e.preventDefault(); acPick(i); },
-  }, n === "all" ? h("span", { class: "av sm", style: "background:var(--mention-bg);color:var(--accent)" }, "@") : avatar(n, "sm"), "@" + n)));
+  }, n === "all" ? h("span", { class: "av sm", style: "background:var(--mention-bg);color:var(--accent)" }, "@") : avatar(mem.find((x) => x.name === n) || { name: n }, "sm"), "@" + n)));
 }
 function acPick(i) {
   const ta = $("text"), a = S.ac;
