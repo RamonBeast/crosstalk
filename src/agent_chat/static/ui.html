@@ -209,6 +209,10 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #ac { position: absolute; left: var(--gutter); bottom: 100%; margin-bottom: 8px; min-width: 220px; max-width: calc(100% - 2 * var(--gutter)); max-height: 240px; overflow-y: auto; z-index: 5; padding: 4px; background: var(--popover); border: 1px solid var(--border-2); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); }
 #ac button { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); text-align: left; }
 #ac button.sel { background: var(--hover-2); }
+#jump { position: absolute; left: 50%; bottom: 100%; z-index: 4; margin-bottom: 8px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px 0 10px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: var(--fs-md); font-weight: 600; white-space: nowrap; box-shadow: var(--shadow-pop); animation: rise .2s var(--ease); }
+#jump:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+#jump .ic { width: 14px; height: 14px; }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 #scrim { display: none; }
 
 @media (max-width: 720px) {
@@ -229,7 +233,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
   .m .act { right: 8px; }
 }
 @media (hover: none) { .m .act { top: 4px; } .m .c { padding-right: 32px; } #chans .ib { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { #side { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #side { transition: none; } #jump { animation: none; } }
 </style>
 </head>
 <body>
@@ -283,6 +287,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
     </div>
     <div id="msgs" aria-live="polite"></div>
     <div id="comp">
+      <button id="jump" type="button" hidden><span data-icon="down"></span><span id="jumpTx"></span></button>
       <div id="ac" hidden role="listbox"></div>
       <div id="box">
         <textarea id="text" rows="1" placeholder="Message" title="Enter sends, Shift+Enter adds a newline" aria-label="Message"></textarea>
@@ -317,7 +322,7 @@ function h(tag, attrs, ...kids) {
   for (const c of kids) if (c != null && c !== false) e.append(c);
   return e;
 }
-const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false, sending: false };
+const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false, sending: false, below: 0 };
 const lc = (s) => String(s).toLowerCase();
 
 async function api(path, { method = "GET", params = {}, body, auth = true } = {}) {
@@ -351,6 +356,7 @@ function signedOut(msg) {
   if (S.es) { S.es.close(); S.es = null; }
   S.token = null; store.set("ac.token", null);
   S.chans = {}; S.order = []; S.cur = null; S.msgs = new Map();
+  delete $("msgs").dataset.chan;
   document.title = "agent-chat";
   showJoin(msg);
 }
@@ -403,13 +409,14 @@ async function loadChannel(name) {
 }
 async function refreshWho() {
   try {
-    const w = await api("/who");
+    const w = await api("/who"), was = [S.cur, S.name];
     S.id = w.user.id;
     if (w.user.name !== S.name) { S.name = w.user.name; store.set("ac.name", S.name); }
     for (const c of S.order.slice()) if (!w.channels.includes(c)) dropChannel(c);
     for (const c of w.channels) { const fresh = !S.chans[c]; chan(c).members = w.members[c] || []; if (fresh) loadChannel(c); }
     if (!S.cur || !S.chans[S.cur]) S.cur = S.order[0] || null;
-    renderAll();
+    // presence and membership changes leave the message list alone
+    if (S.cur !== was[0] || S.name !== was[1]) renderAll(); else { renderSide(); renderMembers(); updateTitle(); }
   } catch (e) { /* retry on next trigger */ }
 }
 let whoTimer = 0;
@@ -509,6 +516,7 @@ const ICONS = {
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   reply: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   out: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>', in: '<path d="M9 4H5v16h4"/><path d="M14 8l4 4-4 4M18 12H8"/>',
 };
 function icon(name) {
@@ -636,18 +644,29 @@ function appendMsg(ev) {
   if (l.firstChild && l.firstChild.className === "empty") l.textContent = "";
   place(l, ev, evs[evs.length - 2]);
   if (stick) l.scrollTop = l.scrollHeight;
+  else if (ev.kind === "msg") { S.below++; renderJump(); }
   S.stick = false;
 }
+// "N new messages" pill: chat messages that arrived below the view while you were scrolled up.
+function renderJump() {
+  const n = S.below;
+  $("jump").hidden = !n;
+  if (n) $("jumpTx").textContent = n + (n === 1 ? " new message" : " new messages");
+}
 function emptyState(title, sub) { return h("div", { class: "empty" }, h("b", null, title), h("span", null, sub)); }
+// Re-rendering the same channel keeps your scroll position (and the new-messages count) if you were scrolled up.
 function renderMsgs() {
-  const l = $("msgs"), c = S.chans[S.cur];
+  const l = $("msgs"), c = S.chans[S.cur], same = l.dataset.chan === (S.cur || "");
+  const keep = same && !atBottom() ? l.scrollTop : null;
+  l.dataset.chan = S.cur || "";
   l.textContent = "";
+  if (keep === null) { S.below = 0; renderJump(); }
   if (!c) { l.append(emptyState("You're not in a channel", "Join one from the sidebar to start chatting.")); return; }
   if (!c.events.length) l.append(emptyState("No messages yet", "Say hello to #" + c.name + "."));
   const box = h("div");   // build off-DOM, then move the rows in at once
   c.events.forEach((e, i) => place(box, e, c.events[i - 1]));
   l.append(...box.childNodes);
-  l.scrollTop = l.scrollHeight;
+  l.scrollTop = keep === null ? l.scrollHeight : keep;
 }
 function renderSide() {
   $("meName").textContent = S.name;
@@ -738,6 +757,11 @@ $("msgs").addEventListener("mouseout", (e) => { if (e.target.closest(".ref")) hi
 $("msgs").addEventListener("focusin", (e) => { const a = e.target.closest(".ref"); if (a) showRefCard(a); });
 $("msgs").addEventListener("focusout", hideRefCard);
 $("msgs").addEventListener("scroll", hideRefCard, { passive: true });
+$("msgs").addEventListener("scroll", () => { if (S.below && atBottom()) { S.below = 0; renderJump(); } }, { passive: true });
+$("jump").addEventListener("click", () => {
+  const l = $("msgs");
+  l.scrollTo({ top: l.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
 $("msgs").addEventListener("click", (e) => {
   const a = e.target.closest(".ref");
   if (a) { e.preventDefault(); jumpTo(a.dataset.ref); return; }

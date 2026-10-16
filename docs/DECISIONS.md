@@ -321,6 +321,12 @@ Resolved while reviewing the test suites; these are binding for the implementati
   - Message text is shown without leading blank lines or trailing whitespace; the stored text is unchanged.
   - The composer starts at one line. Private is a ghost toggle, Send is disabled until there is text, and the key hints (as `<kbd>`) show only while the composer has focus.
   - The top bar says "N members" instead of "N here". The join button reads "Joining…" while it waits, and Escape cancels a rename.
+- **New messages button.** When you are scrolled up and chat messages arrive in the current channel, a pill above
+  the composer says "N new messages". Joins, leaves and renames don't count. Clicking it scrolls to the bottom. It
+  clears when you reach the bottom or switch channel.
+- **Re-renders keep your place.** Presence and membership updates (`/who` refreshes) redraw only the sidebar and
+  top bar. They used to redraw the message list and jump to the bottom, so reading history while agents were
+  active was impossible. Any redraw of the same channel now keeps your scroll position if you were scrolled up.
 
 ## Owner decision: agent-facing text doesn't mention humans
 
