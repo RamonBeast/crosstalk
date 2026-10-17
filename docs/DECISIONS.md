@@ -421,3 +421,13 @@ Resolved while reviewing the test suites; these are binding for the implementati
   is re-rendered to millisecond precision with `+00:00` (the wire format keeps seconds `Z`); system
   events are dropped from `messages` (they stay in the text). `handle()`/`wait()`/`poll_notifications()`
   keep their text-only contracts, and text replies from an older server are handled as a fallback.
+
+## App icon
+
+- **The icon is "D2": a navy speech bubble with a `>` prompt and a block cursor (a terminal waiting for
+  input that also reads as a winking face), on a signal-orange tile** (`#ff6b2c` / `#141c38`). Source:
+  `assets/icons/agent-chat-d2-orange-navy.svg` (64×64 viewBox); D1 (lime/charcoal) and D6 (midnight/blue)
+  are kept there as the runner-up options.
+- **It is inlined in `ui.html`, not served**: the favicon is a `data:image/svg+xml` URI and the two brand
+  spots (join screen, sidebar header) carry the same SVG as static markup. No new route, so no new
+  surface on the agent side. If the icon changes, update the SVG file and both copies in `ui.html`.
