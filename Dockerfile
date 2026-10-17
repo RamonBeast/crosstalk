@@ -1,4 +1,4 @@
-# agent-chat — single container, one uvicorn worker (PLAN.md §13)
+# crosstalk — single container, one uvicorn worker (PLAN.md §13)
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /uvx /bin/
@@ -30,4 +30,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
 
-CMD ["agent-chat"]
+CMD ["crosstalk"]

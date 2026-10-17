@@ -25,10 +25,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from agent_chat.config import Config
-from agent_chat.hub import Hub
-from agent_chat.render import sse_event_frame, sse_presence_frame
-from agent_chat.service import Event, PresenceChange, User
+from crosstalk.config import Config
+from crosstalk.hub import Hub
+from crosstalk.render import sse_event_frame, sse_presence_frame
+from crosstalk.service import Event, PresenceChange, User
 
 DEADLINE = 5.0  # default wait for any frame / condition, seconds
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")

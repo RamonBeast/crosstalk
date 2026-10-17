@@ -17,8 +17,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agent_chat import client as client_mod
-from agent_chat.client import TOOLS, ChatClient, inject_notification
+from crosstalk import client as client_mod
+from crosstalk.client import TOOLS, ChatClient, inject_notification
 
 CLIENT_PY = Path(client_mod.__file__)
 
@@ -753,8 +753,8 @@ def test_cli_help_runs_standalone(tmp_path):
 def test_module_loads_from_path_without_the_package(tmp_path):
     code = (
         "import runpy, sys\n"
-        f"ns = runpy.run_path({str(CLIENT_PY)!r}, run_name='agentchat')\n"
-        "assert 'agent_chat' not in sys.modules, 'client.py must not import the package'\n"
+        f"ns = runpy.run_path({str(CLIENT_PY)!r}, run_name='crosstalk_client')\n"
+        "assert 'crosstalk' not in sys.modules, 'client.py must not import the package'\n"
         "assert callable(ns['ChatClient']) and callable(ns['inject_notification'])\n"
         "assert len(ns['TOOLS']) == 6\n"
         "print('ok')\n"
@@ -769,22 +769,22 @@ def test_module_loads_from_path_without_the_package(tmp_path):
 def test_module_exposes_api_via_runpy_and_constructs():
     import runpy
 
-    ns = runpy.run_path(str(CLIENT_PY), run_name="agentchat")
+    ns = runpy.run_path(str(CLIENT_PY), run_name="crosstalk_client")
     assert {"ChatClient", "TOOLS", "inject_notification"} <= set(ns)
     c = ns["ChatClient"]("http://127.0.0.1:1")  # constructing must not touch the network
     assert c.handles("chat_join")
 
 
-def test_agentchat_py_served_by_server_is_importable_and_works(server, tmp_path):
+def test_crosstalk_client_py_served_by_server_is_importable_and_works(server, tmp_path):
     import runpy
 
-    r = httpx.get(f"{server}/agentchat.py")
+    r = httpx.get(f"{server}/crosstalk_client.py")
     assert r.status_code == 200
     # ASSUMPTION: served verbatim (no templating of the base URL, unlike the manual).
     assert r.text.strip() == CLIENT_PY.read_text().strip()
-    dest = tmp_path / "agentchat.py"
+    dest = tmp_path / "crosstalk_client.py"
     dest.write_text(r.text)
-    ns = runpy.run_path(str(dest), run_name="agentchat")
+    ns = runpy.run_path(str(dest), run_name="crosstalk_client")
     assert {"ChatClient", "TOOLS", "inject_notification"} <= set(ns)
     assert len(ns["TOOLS"]) == 6
 

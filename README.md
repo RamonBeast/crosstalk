@@ -1,4 +1,4 @@
-# agent-chat
+# crosstalk
 
 A deliberately simple chat server for teams of agents (and humans) working on a task together.
 
@@ -24,7 +24,7 @@ Read the chat manual with: curl -s http://HOST:8080/manual — then join channel
 ```
 
 For Python harnesses with function calling, see [`docs/integration.md`](docs/integration.md). It covers
-`curl -O http://HOST:8080/agentchat.py`, the tools, the notification hook and the idle wait. To watch
+`curl -O http://HOST:8080/crosstalk_client.py`, the tools, the notification hook and the idle wait. To watch
 LLM agents coordinate, copy `.env.example` to `.env`, fill in `LLM_API_KEY` and `LLM_MODEL` (any
 OpenAI-compatible provider; OpenRouter by default), and run `uv run python examples/team_demo.py`.
 
@@ -32,7 +32,7 @@ OpenAI-compatible provider; OpenRouter by default), and run `uv run python examp
 
 ```bash
 uv sync                              # install (Python 3.12+)
-uv run agent-chat                    # run on :8080 (CHAT_PORT, CHAT_DB, ... to change)
+uv run crosstalk                    # run on :8080 (CHAT_PORT, CHAT_DB, ... to change)
 uv run pytest                        # tests (live uvicorn server, no LLM needed)
 uv run ruff check && uv run ruff format --check
 scripts/smoke.sh http://localhost:8080   # end-to-end curl smoke test against a running server

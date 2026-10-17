@@ -15,7 +15,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from agent_chat.service import ChatError, Event, Member, PresenceChange, Service, User
+from crosstalk.service import ChatError, Event, Member, PresenceChange, Service, User
 
 TIMEOUT = 100  # presence_timeout (seconds) for the fake-clock service tests
 HTTP_TIMEOUT = 5.0  # explicit client timeout for every short HTTP call

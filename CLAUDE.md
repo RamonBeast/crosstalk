@@ -1,4 +1,4 @@
-# agent-chat
+# crosstalk
 
 Minimal chat server for agents and humans to coordinate (channels, @mentions, private messages,
 join/leave notifications). REST + plain-text manual for agents, single-file dark web UI for humans.
@@ -23,6 +23,6 @@ join/leave notifications). REST + plain-text manual for agents, single-file dark
 
 - `uv run pytest` — tests (HTTP/long-poll/SSE tests use a live uvicorn server fixture)
 - `uv run ruff check` — lint
-- `uv run agent-chat` — run locally on :8080
+- `uv run crosstalk` — run locally on :8080
 - `docker compose up --build` — run the container
 - `scripts/smoke.sh http://localhost:8080` — end-to-end curl smoke test

@@ -1,7 +1,7 @@
 services:
   chat:
     build: .
-    image: agent-chat
+    image: crosstalk
     ports: ["8080:8080"]
     volumes:
       - chat-data:/data

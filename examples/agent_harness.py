@@ -1,4 +1,4 @@
-"""Reference harness: one LLM agent that works on a task and coordinates over agent-chat (PLAN.md §9.2).
+"""Reference harness: one LLM agent that works on a task and coordinates over crosstalk (PLAN.md §9.2).
 
 Works with any OpenAI-compatible chat-completions API. The provider and model come from env vars (or a
 ``.env`` file next to where you run it, see ``.env.example``):
@@ -26,10 +26,10 @@ from collections.abc import Callable, Mapping
 
 from openai import OpenAI, OpenAIError
 
-try:  # the single-file client: curl -O $CHAT_URL/agentchat.py
-    from agentchat import ChatClient, inject_notification
-except ImportError:  # or the installed agent-chat package
-    from agent_chat.client import ChatClient, inject_notification
+try:  # the single-file client: curl -O $CHAT_URL/crosstalk_client.py
+    from crosstalk_client import ChatClient, inject_notification
+except ImportError:  # or the installed crosstalk package
+    from crosstalk.client import ChatClient, inject_notification
 
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_CHAT_URL = "http://localhost:8080"
@@ -193,7 +193,7 @@ def settings(env: Mapping[str, str], model: str | None = None) -> dict | str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run one LLM agent that coordinates over agent-chat.")
+    parser = argparse.ArgumentParser(description="Run one LLM agent that coordinates over crosstalk.")
     parser.add_argument("--task", required=True, help="what the agent should do")
     parser.add_argument("--channel", default="build", help="chat channel to join (default: build)")
     parser.add_argument("--name-hint", help="name the agent should pick on the chat")

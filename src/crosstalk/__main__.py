@@ -1,4 +1,4 @@
-"""``python -m agent_chat`` / ``agent-chat``: run the server with one uvicorn worker (PLAN.md §3, §13)."""
+"""``python -m crosstalk`` / ``crosstalk``: run the server with one uvicorn worker (PLAN.md §3, §13)."""
 
 from __future__ import annotations
 

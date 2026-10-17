@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-from agent_chat.service import INBOX_LIMIT
+from crosstalk.service import INBOX_LIMIT
 
 # =====================================================================================================
 # Part 1: service level

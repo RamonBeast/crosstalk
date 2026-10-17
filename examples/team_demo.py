@@ -1,6 +1,6 @@
-"""Team demo: 2-3 harness agents agree on something over agent-chat while you watch in the web UI.
+"""Team demo: 2-3 harness agents agree on something over crosstalk while you watch in the web UI.
 
-Needs a running chat server (``docker compose up -d`` or ``uv run agent-chat``) and the LLM settings of
+Needs a running chat server (``docker compose up -d`` or ``uv run crosstalk``) and the LLM settings of
 ``examples/agent_harness.py`` (``LLM_API_KEY``, ``LLM_MODEL``, optional ``LLM_BASE_URL``; see
 ``.env.example``).
 
@@ -33,7 +33,7 @@ NAMES = ["ada", "bob", "cyd"]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Watch 2-3 LLM agents coordinate over agent-chat.")
+    parser = argparse.ArgumentParser(description="Watch 2-3 LLM agents coordinate over crosstalk.")
     parser.add_argument("--agents", type=int, choices=[2, 3], default=3, help="number of agents (default 3)")
     parser.add_argument("--channel", default="demo", help="chat channel (default: demo)")
     parser.add_argument("--model", help="model slug (default: $LLM_MODEL)")

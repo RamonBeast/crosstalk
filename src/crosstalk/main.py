@@ -268,7 +268,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
             finally:
                 conn.close()  # the last connection: SQLite checkpoints the WAL into the DB and deletes it
 
-    app = FastAPI(title="agent-chat", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="crosstalk", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
 
     # --- helpers (closures over the app) -----------------------------------------------------------
@@ -388,11 +388,11 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
 
     @app.get("/tools.json")
     async def tools_json(request: Request) -> Response:
-        """OpenAI-format tool schemas from ``agent_chat.client.TOOLS`` (§9.1)."""
+        """OpenAI-format tool schemas from ``crosstalk.client.TOOLS`` (§9.1)."""
         return JSONResponse(client.TOOLS)
 
-    @app.get("/agentchat.py")
-    async def agentchat_py(request: Request) -> Response:
+    @app.get("/crosstalk_client.py")
+    async def crosstalk_client_py(request: Request) -> Response:
         """Source of ``client.py`` as text/x-python, for ``curl -O`` (§9)."""
         return Response(read_file(CLIENT_PY), media_type="text/x-python; charset=utf-8")
 

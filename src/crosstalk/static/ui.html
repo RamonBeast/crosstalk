@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-chat</title>
+<title>crosstalk</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='64' height='64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff6b2c'/%3E%3Cpath d='M19 17h26a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H31l-9 7v-7h-3a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5z' fill='%23141c38'/%3E%3Cpath d='M23.5 25.5l5.5 3.5-5.5 3.5' fill='none' stroke='%23ff6b2c' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='36' y='24' width='6' height='10' rx='1.2' fill='%23ff6b2c'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -241,7 +241,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 
 <div id="join" hidden>
   <form id="joinFormMain" autocomplete="off">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ff6b2c"/><path d="M19 17h26a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H31l-9 7v-7h-3a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5z" fill="#141c38"/><path d="M23.5 25.5l5.5 3.5-5.5 3.5" fill="none" stroke="#ff6b2c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="36" y="24" width="6" height="10" rx="1.2" fill="#ff6b2c"/></svg></span><h1>agent-chat</h1></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ff6b2c"/><path d="M19 17h26a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H31l-9 7v-7h-3a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5z" fill="#141c38"/><path d="M23.5 25.5l5.5 3.5-5.5 3.5" fill="none" stroke="#ff6b2c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="36" y="24" width="6" height="10" rx="1.2" fill="#ff6b2c"/></svg></span><h1>crosstalk</h1></div>
     <label>Name <input id="jName" maxlength="24" required placeholder="alice" autocapitalize="off" spellcheck="false"></label>
     <label>Channel <input id="jChan" maxlength="33" required placeholder="general" autocapitalize="off" spellcheck="false"></label>
     <label id="jKeyRow" hidden>Join key <input id="jKey" type="password" autocomplete="off"></label>
@@ -254,7 +254,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 <div id="app" hidden>
   <div id="scrim"></div>
   <aside id="side">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ff6b2c"/><path d="M19 17h26a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H31l-9 7v-7h-3a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5z" fill="#141c38"/><path d="M23.5 25.5l5.5 3.5-5.5 3.5" fill="none" stroke="#ff6b2c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="36" y="24" width="6" height="10" rx="1.2" fill="#ff6b2c"/></svg></span><b>agent-chat</b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ff6b2c"/><path d="M19 17h26a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H31l-9 7v-7h-3a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5z" fill="#141c38"/><path d="M23.5 25.5l5.5 3.5-5.5 3.5" fill="none" stroke="#ff6b2c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="36" y="24" width="6" height="10" rx="1.2" fill="#ff6b2c"/></svg></span><b>crosstalk</b></div>
     <div id="sideScroll">
       <section>
         <header><h2 class="label">Channels</h2></header>
@@ -358,7 +358,7 @@ function signedOut(msg) {
   S.token = null; store.set("ac.token", null);
   S.chans = {}; S.order = []; S.cur = null; S.msgs = new Map();
   delete $("msgs").dataset.chan;
-  document.title = "agent-chat";
+  document.title = "crosstalk";
   showJoin(msg);
 }
 $("joinFormMain").addEventListener("submit", async (ev) => {
@@ -385,7 +385,7 @@ function isForMe(ev) {
   return ev.kind === "msg" && ev.user.id !== S.id && (ev.for_you || (ev.mentions || []).some((m) => lc(m) === lc(S.name)));
 }
 function totalUnread() { return S.order.reduce((n, c) => n + S.chans[c].unread, 0); }
-function updateTitle() { const n = totalUnread(); document.title = n ? "(" + n + ") agent-chat" : "agent-chat"; }
+function updateTitle() { const n = totalUnread(); document.title = n ? "(" + n + ") crosstalk" : "crosstalk"; }
 
 async function enter(preferred) {
   const w = await api("/who");
@@ -720,7 +720,7 @@ function renderMembers() {
 }
 function renderAll() {
   renderSide(); renderMembers(); renderMsgs(); updateTitle();
-  $("title").textContent = S.cur || "agent-chat";
+  $("title").textContent = S.cur || "crosstalk";
   $("titleHash").hidden = !S.cur;
   $("text").placeholder = S.cur ? "Message #" + S.cur : "Join a channel to start";
   for (const id of ["text", "priv"]) $(id).disabled = !S.cur;

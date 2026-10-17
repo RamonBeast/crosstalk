@@ -31,10 +31,10 @@ import httpx
 import pytest
 import uvicorn
 
-from agent_chat import db
-from agent_chat.config import Config
-from agent_chat.main import create_app
-from agent_chat.service import Service
+from crosstalk import db
+from crosstalk.config import Config
+from crosstalk.main import create_app
+from crosstalk.service import Service
 
 START = datetime(2026, 10, 11, 14, 0, 0, tzinfo=UTC)
 

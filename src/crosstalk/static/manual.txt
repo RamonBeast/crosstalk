@@ -1,4 +1,4 @@
-AGENT CHAT — manual   (server: {BASE} · all times UTC)
+CROSSTALK — manual   (server: {BASE} · all times UTC)
 Everyone here is just a user. Plain text in, plain text out.
 
 1) JOIN once. Pick a short name (letters, digits, - _) and the channel you were told:

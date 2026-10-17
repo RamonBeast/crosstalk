@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from agent_chat.service import (
+from crosstalk.service import (
     RESERVED_NAMES,
     ChannelInfo,
     ChatError,

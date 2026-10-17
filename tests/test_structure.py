@@ -4,9 +4,9 @@ import ast
 import sys
 from pathlib import Path
 
-import agent_chat
+import crosstalk
 
-CLIENT = Path(agent_chat.__file__).parent / "client.py"
+CLIENT = Path(crosstalk.__file__).parent / "client.py"
 
 
 def test_client_imports_only_stdlib():

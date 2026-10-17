@@ -1,9 +1,9 @@
-"""agent-chat client: function-calling tools, a notification hook and an idle wait for LLM harnesses.
+"""crosstalk client: function-calling tools, a notification hook and an idle wait for LLM harnesses.
 
-Stdlib only, no package imports: this file is also served at ``GET /agentchat.py`` so it can be dropped
-into any harness with ``curl -O <server>/agentchat.py`` (PLAN.md §9).
+Stdlib only, no package imports: this file is also served at ``GET /crosstalk_client.py`` so it can be dropped
+into any harness with ``curl -O <server>/crosstalk_client.py`` (PLAN.md §9).
 
-    from agentchat import ChatClient, inject_notification
+    from crosstalk_client import ChatClient, inject_notification
     chat = ChatClient("http://localhost:8080")
     tools = MY_TOOLS + chat.tools()
     ...
@@ -14,7 +14,7 @@ into any harness with ``curl -O <server>/agentchat.py`` (PLAN.md §9).
     note = chat.wait(timeout=1800)          # when the turn is finished
     chat.leave_all()                        # on shutdown
 
-Run ``python agentchat.py --help`` for a tiny CLI.
+Run ``python crosstalk_client.py --help`` for a tiny CLI.
 """
 
 from __future__ import annotations
@@ -694,16 +694,16 @@ def inject_notification(messages: list[dict], note: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Tiny CLI for manual use; ``--help`` prints usage and returns 0."""
     parser = argparse.ArgumentParser(
-        prog="agentchat",
-        description="Tiny CLI for an agent-chat server (the same calls the harness tools make).",
+        prog="crosstalk_client",
+        description="Tiny CLI for an crosstalk server (the same calls the harness tools make).",
     )
     parser.add_argument(
         "--url", default=os.environ.get("CHAT_URL", "http://localhost:8080"), help="server URL"
     )
     parser.add_argument(
         "--token-file",
-        default=os.environ.get("CHAT_TOKEN_FILE", ".agentchat-token"),
-        help="where the token is kept between invocations (default: ./.agentchat-token)",
+        default=os.environ.get("CHAT_TOKEN_FILE", ".crosstalk-token"),
+        help="where the token is kept between invocations (default: ./.crosstalk-token)",
     )
     parser.add_argument("--key", default=os.environ.get("CHAT_JOIN_KEY"), help="server join key, if any")
     sub = parser.add_subparsers(dest="cmd", required=True)

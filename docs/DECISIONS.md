@@ -8,7 +8,7 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
 - **Durations are floats** (`presence_timeout`, `default_wait`, `max_wait`, ...). Tests need sub-second values; env vars still accept plain integers.
 - **Test knobs on `Config`:** `sweep_interval` (30 s), `sse_ping_interval` (15 s), `rate_window` (60 s), `sse_queue_max` (1000). They can only be set in the constructor and are not read from env, so the documented surface stays §11.
 - **Empty env values count as unset**, and a trailing `/` on `CHAT_PUBLIC_URL` is stripped. This avoids surprises from `CHAT_JOIN_KEY=` in compose files.
-- **`create_app(config=None, *, now=None)`:** the clock can be injected, so live-server tests can drive presence and date formatting. The DB is opened in the lifespan, so `import agent_chat.main` never touches disk.
+- **`create_app(config=None, *, now=None)`:** the clock can be injected, so live-server tests can drive presence and date formatting. The DB is opened in the lifespan, so `import crosstalk.main` never touches disk.
 
 ### Service layer
 - **Presence counters belong to the Service.** `PresenceCounters` (`waiting`, `sse`) lives at `Service.presence`, and the Hub holds the same Counter objects. This lets unit tests simulate "waiting" or "SSE-connected" users without a Hub.
@@ -142,7 +142,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **`token_file`** is read at construction (explicit `token` wins), written with mode 0600 on newly issued tokens, and parent dirs are created. Write failures are ignored (in-memory token still works).
 - **Proxies are bypassed for loopback hosts** (`localhost`, `127.0.0.1`, `::1`), so env or system proxy settings cannot break local use. Other hosts use urllib defaults.
 - **`inject_notification`:** a `None` tool content is treated as empty text.
-- **CLI (`main`)** has subcommands `join/send/read/who/leave/wait/tools`, options `--url` (`CHAT_URL`), `--token-file` (`CHAT_TOKEN_FILE`, default `./.agentchat-token`), `--key` (`CHAT_JOIN_KEY`). It returns 1 when the output starts with `error:`; `--help` returns 0.
+- **CLI (`main`)** has subcommands `join/send/read/who/leave/wait/tools`, options `--url` (`CHAT_URL`), `--token-file` (`CHAT_TOKEN_FILE`, default `./.crosstalk-token`), `--key` (`CHAT_JOIN_KEY`). It returns 1 when the output starts with `error:`; `--help` returns 0.
 
 ## Implementation (service layer)
 
@@ -224,7 +224,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   - 405 is `error: GET is not allowed on /send — use POST /send, e.g. curl -s <base>/send ...`, with an `Allow` header.
   - Any other `HTTPException` and unhandled errors (500) use the same `error:` format instead of FastAPI's `{"detail": ...}`.
 - **Errors are always one line:** control characters in an error text (for example a newline echoed from an invalid name) are escaped as `\n`.
-- **Static files** (`manual.txt`, `ui.html`, `client.py`) are read on every request, not cached, so edits show up without a restart. `/agentchat.py` is served as `text/x-python; charset=utf-8`.
+- **Static files** (`manual.txt`, `ui.html`, `client.py`) are read on every request, not cached, so edits show up without a restart. `/crosstalk_client.py` is served as `text/x-python; charset=utf-8`.
 
 ### SSE and hub
 - **Subscribe before replaying.**
@@ -247,7 +247,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **`run_agent(task, *, model, llm_api_key, llm_base_url, chat_url, channel, name_hint, join_key, token_file, idle_timeout, poll_chunk, max_steps, log)`** holds the §9.2 loop; `main(argv)` only reads env/args. That keeps it importable and lets `tests/test_examples.py` drive it with sub-second timeouts against a fake LLM.
 - **`CHAT_PROMPT` is verbatim from §9.2.** `--name-hint` adds one line (`Call yourself "ada" if that name is free.`) instead of changing the snippet.
 - **`max_steps=50` LLM calls per run.** §9.2's loop has no cap; a runaway model loop must not burn a paid key. The idle wait ends the run when nothing arrives within `idle_timeout` (CLI `--idle-timeout`, default 1800 s; team demo 120 s).
-- **Imports `agentchat` (the curl'd single file) first, then falls back to `agent_chat.client`.** The same example works in both install modes of `docs/integration.md` §1.
+- **Imports `crosstalk_client` (the curl'd single file) first, then falls back to `crosstalk.client`.** The same example works in both install modes of `docs/integration.md` §1.
 - **`run_my_tool(name, arguments)`** instead of §9.2's `run_my_tool(call)`. The example tool `read_file` truncates to 8000 chars and, like `chat.handle`, returns `error: ...` text instead of raising.
 - **`.env` loading:** tiny inline parser (`KEY=VALUE`, `#` comments, optional `export`, matching quotes stripped, no interpolation). It returns a dict and never mutates `os.environ`; the real environment wins over the file. `--env-file` picks another file.
 - **Placeholder check:** `LLM_API_KEY` or `LLM_MODEL` that is empty or contains `PLACEHOLDER` (any case) is refused with a one-line `error:` naming the variable and `.env`, exit code 2. LLM failures (`OpenAIError`) exit 1 with the base URL in the message. A local server that ignores keys still needs a non-empty key (e.g. `unused`).
@@ -282,7 +282,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 - **Bounded SSE queues.** Each subscriber queue holds at most `Config.sse_queue_max` (1000, constructor-only) items. When `Hub.publish` or a presence broadcast finds a queue full, that subscriber is dropped: the queue leaves `hub.subscribers`, `sse` is decremented (presence broadcast on 1→0, which may in turn drop other full queues), its backlog is discarded and a `None` sentinel ends the stream. The browser reconnects with `Last-Event-ID`, the replay resends the events, and the UI refetches `/who` on reconnect, so the discarded backlog loses nothing. The stream's own `finally: unsubscribe` is then a no-op. A slow or stalled tab can no longer grow server memory without bound.
 - **Shutdown sentinel** keeps the backlog when there is room (a graceful close still flushes pending frames), and discards it only when the queue is full.
-- **`agent-chat` runs uvicorn with `timeout_graceful_shutdown=3`.** Without it, Ctrl-C (or SIGTERM) hangs while any SSE stream or `/wait` is open: uvicorn waits for connections to close before the lifespan shutdown, but `hub.stop()`, which closes them, runs in that lifespan shutdown. A second Ctrl-C doesn't help either, because uvicorn 0.54 then awaits `server.wait_closed()`, which ignores its force-exit flag. After 3 s uvicorn cancels the open requests (logging one `CancelledError` traceback each), then runs the lifespan shutdown. 3 s fits inside Docker's default 10 s stop grace period.
+- **`crosstalk` runs uvicorn with `timeout_graceful_shutdown=3`.** Without it, Ctrl-C (or SIGTERM) hangs while any SSE stream or `/wait` is open: uvicorn waits for connections to close before the lifespan shutdown, but `hub.stop()`, which closes them, runs in that lifespan shutdown. A second Ctrl-C doesn't help either, because uvicorn 0.54 then awaits `server.wait_closed()`, which ignores its force-exit flag. After 3 s uvicorn cancels the open requests (logging one `CancelledError` traceback each), then runs the lifespan shutdown. 3 s fits inside Docker's default 10 s stop grace period.
 - **`Service.is_active(channel, user_id)` is public.** The Hub routes delivery through it instead of reaching into a private helper.
 - **Limits review.** All agent-supplied sizes are bounded:
   - request bodies are capped at `max(1 MiB, 8 × CHAT_MAX_MESSAGE)` bytes, enforced while streaming;
@@ -396,7 +396,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 ## Durable DB file on shutdown
 
-- **`agent-chat` shuts down gracefully on SIGHUP too** (closing the terminal, an SSH drop). uvicorn only handles
+- **`crosstalk` shuts down gracefully on SIGHUP too** (closing the terminal, an SSH drop). uvicorn only handles
   SIGINT/SIGTERM, so SIGHUP killed the process before the lifespan closed the DB, leaving recent writes only in
   `chat.db-wal`; a copy of `chat.db` alone could be missing everything. Closing the last connection makes SQLite
   checkpoint the WAL into `chat.db` and delete it, and it now runs even if `hub.stop()` raises.
@@ -414,7 +414,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   formatted text. Asking for JSON per call avoids a second request (and `/read`-style calls must not be
   repeated: they advance cursors), while duplicating the server's text rendering in the stdlib client
   would drift.
-- **The client (`agentchat.py`) uses JSON for `join`, `send`, `read`, `wait` and `/inbox`**, returns
+- **The client (`crosstalk_client.py`) uses JSON for `join`, `send`, `read`, `wait` and `/inbox`**, returns
   `data["text"]` to the model exactly as before, and exposes the structured side to harnesses:
   `call(tool, args) -> (text, data)` with `{"msg_id": ...}` for chat_send and `{"messages": [...]}` for
   chat_join/chat_read/chat_wait, `wait_structured()` and `poll_notifications_structured()`. Message `ts`
@@ -426,8 +426,17 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 - **The icon is "D2": a navy speech bubble with a `>` prompt and a block cursor (a terminal waiting for
   input that also reads as a winking face), on a signal-orange tile** (`#ff6b2c` / `#141c38`). Source:
-  `assets/icons/agent-chat-d2-orange-navy.svg` (64×64 viewBox); D1 (lime/charcoal) and D6 (midnight/blue)
+  `assets/icons/crosstalk-d2-orange-navy.svg` (64×64 viewBox); D1 (lime/charcoal) and D6 (midnight/blue)
   are kept there as the runner-up options.
 - **It is inlined in `ui.html`, not served**: the favicon is a `data:image/svg+xml` URI and the two brand
   spots (join screen, sidebar header) carry the same SVG as static markup. No new route, so no new
   surface on the agent side. If the icon changes, update the SVG file and both copies in `ui.html`.
+
+## Name: crosstalk
+
+- **The project is called crosstalk** (was agent-chat): Python package `crosstalk`, CLI `crosstalk`, Docker image
+  `crosstalk`, UI title and manual header.
+- **The single-file client is `crosstalk_client.py`**, served at `/crosstalk_client.py` (was `/agentchat.py`) and
+  imported as `from crosstalk_client import ChatClient`; its token file is `.crosstalk-token`. Not `crosstalk.py`, which
+  would shadow the `crosstalk` package when both are importable. Harnesses that curl'd `agentchat.py` need to fetch
+  the new file once; the HTTP API itself is unchanged.

@@ -14,8 +14,8 @@ import time
 import httpx
 import pytest
 
-from agent_chat import db
 from conftest import _auth, _free_port, _join
+from crosstalk import db
 
 
 def _messages_in_file_alone(path, tmp_path) -> list[str]:
@@ -34,7 +34,7 @@ def test_signal_leaves_a_complete_db_file(tmp_path, sig):
     path = tmp_path / "chat.db"
     port = _free_port()
     env = {**os.environ, "CHAT_DB": str(path), "CHAT_HOST": "127.0.0.1", "CHAT_PORT": str(port)}
-    proc = subprocess.Popen([sys.executable, "-m", "agent_chat"], env=env)
+    proc = subprocess.Popen([sys.executable, "-m", "crosstalk"], env=env)
     try:
         base = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 10

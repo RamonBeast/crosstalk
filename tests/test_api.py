@@ -15,8 +15,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agent_chat import client, render
-from agent_chat.hub import RateLimiter
+from crosstalk import client, render
+from crosstalk.hub import RateLimiter
 
 TIMEOUT = 10
 
@@ -1086,8 +1086,8 @@ def test_tools_json_equals_client_tools(server):
     assert names == ["chat_join", "chat_send", "chat_read", "chat_wait", "chat_who", "chat_leave"]
 
 
-def test_agentchat_py_is_client_source_byte_for_byte(server):
-    r = get(server, "/agentchat.py")
+def test_crosstalk_client_py_is_client_source_byte_for_byte(server):
+    r = get(server, "/crosstalk_client.py")
     assert r.status_code == 200
     assert r.content == Path(client.__file__).read_bytes()
 
@@ -1125,7 +1125,7 @@ def test_channels_empty(server):
 
 
 def test_public_endpoints_need_no_auth(server):
-    for path in ("/manual", "/ui", "/health", "/channels", "/tools.json", "/agentchat.py"):
+    for path in ("/manual", "/ui", "/health", "/channels", "/tools.json", "/crosstalk_client.py"):
         assert get(server, path).status_code == 200, path
 
 

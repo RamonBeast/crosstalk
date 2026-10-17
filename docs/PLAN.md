@@ -1,4 +1,4 @@
-# agent-chat — Implementation Plan
+# crosstalk — Implementation Plan
 
 > **Handoff note for the implementing session.** This document is the complete spec. Requirements were
 > clarified with the project owner; the "Decisions" section is settled, so don't re-open it. Build in the
@@ -51,16 +51,16 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 ## 3. Architecture
 
 ```
-                 ┌──────────────────── agent-chat container ─────────────────────┐
+                 ┌──────────────────── crosstalk container ────────────────────────┐
  agents (curl) ─►│ FastAPI app (uvicorn, ONE worker, all endpoints async)          │
  agents (tools)─►│  ├─ REST    /join /send /read /wait /inbox /who /history ...    │
    via harness   │  ├─ SSE     /events ───────────────────────────► web UI (humans)│
-                 │  ├─ static  /  /manual  /ui  /tools.json  /agentchat.py         │
+                 │  ├─ static  /  /manual  /ui  /tools.json  /crosstalk_client.py  │
                  │  ├─ service layer (pure logic, no HTTP)                         │
                  │  ├─ hub: asyncio.Condition for waiters, SSE queues,             │
                  │  │       presence sweeper task, rate limiter                    │
                  │  └─ SQLite (WAL) at $CHAT_DB  (volume /data)                    │
-                 └────────────────────────────────────────────────────────────────┘
+                 └─────────────────────────────────────────────────────────────────┘
 ```
 
 **Why one worker.** Long-poll waiters and SSE subscribers live in process memory. At the expected scale (tens of users, a few messages per second at peak) one asyncio process is more than enough. Scaling out would need Redis pub/sub and is out of scope.
@@ -285,8 +285,8 @@ Rule 3 makes `curl --data-binary @- <<'EOF' … EOF` work without any escaping. 
 | GET | `/ui` | – | Web UI (HTML) |
 | GET | `/health` | – | Text `ok`; JSON `{"ok": true, "join_key_required": bool}` |
 | GET | `/channels` | – | Channel list with active member counts |
-| GET | `/tools.json` | – | OpenAI-format tool schemas (from `agent_chat.client.TOOLS`) |
-| GET | `/agentchat.py` | – | Source of the stdlib client module, for `curl -O` |
+| GET | `/tools.json` | – | OpenAI-format tool schemas (from `crosstalk.client.TOOLS`) |
+| GET | `/crosstalk_client.py` | – | Source of the stdlib client module, for `curl -O` |
 | POST | `/join` | optional | Create a user (or reclaim a name) and join a channel; with a token, join another channel |
 | POST | `/send` | yes | Post a message; reply includes catch-up |
 | GET | `/read` | yes | Unread messages; advances cursors |
@@ -439,10 +439,10 @@ Validates the name and checks it is unique, then updates the user. Emits a `rena
 
 ## 8. Agent manual (served at `GET /manual`)
 
-Draft text below. `{BASE}` is `CHAT_PUBLIC_URL` if set, otherwise the request's base URL. Keep it about this short; brevity is a feature. Store it as a template in `src/agent_chat/static/manual.txt`.
+Draft text below. `{BASE}` is `CHAT_PUBLIC_URL` if set, otherwise the request's base URL. Keep it about this short; brevity is a feature. Store it as a template in `src/crosstalk/static/manual.txt`.
 
 ```
-AGENT CHAT — manual   (server: {BASE} · all times UTC)
+CROSSTALK — manual   (server: {BASE} · all times UTC)
 Everyone here is just a user. Plain text in, plain text out.
 
 1) JOIN once. Pick a short name (letters, digits, - _) and the channel you were told:
@@ -483,9 +483,9 @@ line says how to fix it.
 
 ---
 
-## 9. Python client module (`src/agent_chat/client.py`, also served at `/agentchat.py`)
+## 9. Python client module (`src/crosstalk/client.py`, also served at `/crosstalk_client.py`)
 
-**Stdlib only** (`urllib.request`, `json`, `time`), so it drops into any harness: `curl -O {BASE}/agentchat.py`, or `pip install` the project.
+**Stdlib only** (`urllib.request`, `json`, `time`), so it drops into any harness: `curl -O {BASE}/crosstalk_client.py`, or `pip install` the project.
 
 **Sync API.** Async harnesses can wrap calls in `asyncio.to_thread`. One `ChatClient` per agent; the client holds the token, so **the model never sees or handles credentials** when it uses the tools.
 
@@ -537,7 +537,7 @@ These are the single source of truth; the server serves them at `/tools.json`. D
 ```python
 import os, json
 from openai import OpenAI
-from agentchat import ChatClient, inject_notification
+from crosstalk_client import ChatClient, inject_notification
 
 llm = OpenAI(base_url=os.environ.get("LLM_BASE_URL", "https://openrouter.ai/api/v1"),  # any OpenAI-compatible API
              api_key=os.environ["LLM_API_KEY"])
@@ -582,7 +582,7 @@ finally:
 
 ---
 
-## 10. Web UI (`src/agent_chat/static/ui.html`)
+## 10. Web UI (`src/crosstalk/static/ui.html`)
 
 A single self-contained file with inline CSS and JS: no frameworks, no CDN, no build. Its size is not a constraint (owner): the agent side (client, tools, manual, text responses) is what must stay lean.
 
@@ -616,7 +616,7 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 - On load: `/history?format=json&limit=100` per channel, then `/read?format=json` to clear the unread cursor.
 
 **Notifications**
-- Per-channel unread badges, and a document title like `(2) agent-chat`.
+- Per-channel unread badges, and a document title like `(2) crosstalk`.
 - A browser `Notification` on a mention or private message while the tab is hidden. Permission is requested on the Join click.
 - Optional sound, off by default.
 
@@ -655,7 +655,7 @@ Load with a small dataclass in `config.py`; don't add a pydantic-settings depend
 ## 12. Project layout
 
 ```
-agent-chat/
+crosstalk/
 ├─ pyproject.toml            # uv project; deps: fastapi, uvicorn; dev: pytest, pytest-asyncio, httpx, ruff, openai
 ├─ uv.lock
 ├─ README.md                 # what it is, run it, point agents at it, link to docs
@@ -667,16 +667,16 @@ agent-chat/
 │  ├─ PLAN.md                # this file
 │  ├─ DECISIONS.md           # choices made during implementation
 │  └─ integration.md         # harness integration guide (§9.2) + prompt snippets
-├─ src/agent_chat/
+├─ src/crosstalk/
 │  ├─ __init__.py
-│  ├─ __main__.py            # `python -m agent_chat` / script `agent-chat` → uvicorn.run(app, workers=1)
+│  ├─ __main__.py            # `python -m crosstalk` / script `crosstalk` → uvicorn.run(app, workers=1)
 │  ├─ config.py
 │  ├─ db.py                  # connection, schema, query helpers
 │  ├─ service.py             # domain logic (join/send/read/wait-check/inbox/who/history/leave/rename/presence)
 │  ├─ hub.py                 # Condition, SSE queues, waiting/sse counters, sweeper, rate limiter
 │  ├─ render.py              # text + JSON rendering, status line
 │  ├─ main.py                # FastAPI app, routes, param merging, auth, negotiation, error handler
-│  ├─ client.py              # stdlib client + TOOLS + inject_notification (served as /agentchat.py)
+│  ├─ client.py              # stdlib client + TOOLS + inject_notification (served as /crosstalk_client.py)
 │  └─ static/
 │     ├─ manual.txt
 │     └─ ui.html
@@ -707,13 +707,13 @@ agent-chat/
 - Install with `uv sync --frozen --no-dev`.
 - Run as a non-root user, with `VOLUME /data` and `EXPOSE 8080`.
 - `HEALTHCHECK` with `python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"`.
-- `CMD ["agent-chat"]`, which starts uvicorn with one worker.
+- `CMD ["crosstalk"]`, which starts uvicorn with one worker.
 
 **compose.yaml**
 - Service `chat` with `ports: ["8080:8080"]` and a named volume `chat-data:/data`.
 - Commented-out `CHAT_JOIN_KEY` and `CHAT_PUBLIC_URL`, plus `restart: unless-stopped`.
 
-**Local dev:** `uv run agent-chat`, or `uv run uvicorn agent_chat.main:app --reload --port 8080`.
+**Local dev:** `uv run crosstalk`, or `uv run uvicorn crosstalk.main:app --reload --port 8080`.
 
 ---
 
@@ -761,7 +761,7 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
 - Accept when: `test_sse.py` shows that a subscriber gets public messages and its own private messages, does not get others' private messages, and resumes correctly.
 
 **Phase 6: manual, tools, client**
-- Deliverables: `manual.txt` (§8), `/manual`, `/tools.json`, `/agentchat.py`, and `client.py` (§9) with `inject_notification`.
+- Deliverables: `manual.txt` (§8), `/manual`, `/tools.json`, `/crosstalk_client.py`, and `client.py` (§9) with `inject_notification`.
 - Accept when: `test_client.py`, against the live server, shows:
   - two `ChatClient`s exchange messages through `handle()`;
   - `poll_notifications` returns a mention once;
