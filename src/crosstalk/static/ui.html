@@ -68,6 +68,11 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #join input, #join button { height: 40px; }
 #join button { margin-top: 4px; }
 #join p { margin: 0; color: var(--faint); font-size: var(--fs-sm); }
+#jOp summary { display: inline-flex; align-items: center; gap: 6px; width: max-content; list-style: none; cursor: pointer; color: var(--faint); font-size: var(--fs-sm); border-radius: var(--r-xs); transition: color .15s var(--ease); }
+#jOp summary::-webkit-details-marker { display: none; }
+#jOp summary:hover, #jOp[open] summary { color: var(--muted); }
+#jOp summary .ic { width: 12px; height: 12px; }
+#jOp input { margin-top: 8px; }
 
 /* app layout */
 #app { height: 100%; display: grid; grid-template-columns: 264px 1fr; }
@@ -117,10 +122,30 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .dot.waiting { background: var(--accent); }
 .dot.idle { background: var(--warn); }
 .dot.online { background: var(--ok); }
+#memStatus { padding: 0 8px 6px; }
+#members .nb { min-width: 0; gap: 3px; padding: 0 6px 0 5px; background: none; border: 1px solid var(--border-2); color: var(--muted); }
+#members .nb .ic { width: 10px; height: 10px; }
+#members .ma { width: 24px; height: 24px; margin-left: -6px; border-radius: var(--r-sm); opacity: 0; }
+#members .ma .ic { width: 14px; height: 14px; }
+#members li:hover .ma, #members .ma:focus-visible, #members li.open .ma { opacity: 1; }
+#members li.open { background: var(--hover); }
 #side > footer { flex: none; border-top: 1px solid var(--border); padding: 12px 12px 12px 20px; display: grid; gap: 12px; }
 .me { display: flex; align-items: center; gap: 10px; }
-.me .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.me .who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .me .nm { font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me .nmrow { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+#meBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: calc(100% + 6px); height: 20px; margin-left: -6px; padding: 0 4px 0 6px; border: 0; border-radius: var(--r-xs); color: var(--text); }
+#meBtn .nm { min-width: 0; }
+#meBtn .ic { width: 12px; height: 12px; color: var(--faint); }
+#meBtn:hover .ic, #meBtn[aria-expanded="true"] .ic { color: var(--text); }
+#meBtn[aria-expanded="true"] { background: var(--hover-2); }
+#opTag { flex: none; display: inline-flex; color: var(--muted); }
+#opTag .ic { width: 12px; height: 12px; }
+.tag.op { height: 16px; padding: 0 5px; font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: none; border: 1px solid var(--border-2); }
+#pop .mh .tag { flex: none; }
+#pop .mh span:first-child { overflow: hidden; text-overflow: ellipsis; }
+#opForm { display: flex; gap: 8px; }
+#opForm input { flex: 1; min-width: 0; width: auto; height: 32px; padding: 0 10px; }
 .me .tools { display: flex; gap: 2px; }
 #conn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); line-height: 16px; color: var(--warn); }
 #conn::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -215,10 +240,70 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #jump .ic { width: 14px; height: 14px; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 #scrim { display: none; }
+.info { color: var(--muted); font-size: var(--fs-sm); }
+.info:empty { display: none; }
+button.danger { background: color-mix(in srgb, var(--err) 14%, transparent); border-color: color-mix(in srgb, var(--err) 40%, transparent); color: var(--err); font-weight: 600; }
+button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent); }
+
+/* popover menu (your name, member actions) */
+#pop { position: fixed; z-index: 30; min-width: 208px; max-width: min(280px, calc(100vw - 16px)); padding: 4px; background: var(--popover); border: 1px solid var(--border-2); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); }
+#pop .mh { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pop .mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); text-align: left; font-size: var(--fs-md); color: var(--text-2); }
+#pop .mi:hover, #pop .mi:focus-visible { background: var(--hover-2); color: var(--text); outline: none; }
+#pop .mi .ic { width: 14px; height: 14px; color: var(--faint); }
+#pop .mi:hover .ic, #pop .mi:focus-visible .ic { color: var(--text); }
+#pop .mi .x { margin-left: auto; padding-left: 12px; font-size: var(--fs-sm); color: var(--faint); font-variant-numeric: tabular-nums; }
+#pop .confirm { display: grid; gap: 10px; padding: 4px 8px 8px; font-size: var(--fs-md); color: var(--text-2); }
+#pop .confirm p { margin: 0; }
+#pop .confirm b { font-weight: 600; color: var(--text); }
+#pop .btns { display: flex; justify-content: flex-end; gap: 8px; }
+#pop .btns button { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
+
+/* notes drawer: a third column on wide screens, an overlay below that */
+#app.notes { grid-template-columns: 264px minmax(0, 1fr) 352px; }
+#notesPane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); }
+#notesPane > header { height: 60px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border); }
+#notesPane .ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#notesTitle { margin: 0; font-size: var(--fs-base); font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notesSub { font-size: var(--fs-sm); line-height: 16px; color: var(--faint); font-variant-numeric: tabular-nums; }
+#notesMeter { flex: none; height: 2px; background: var(--border); }
+#notesMeter i { display: block; height: 100%; background: color-mix(in srgb, var(--accent) 70%, transparent); transition: width .2s var(--ease); }
+#notesMeter.full i { background: var(--warn); }
+#notesList { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 16px; overscroll-behavior: contain; }
+#notesList .empty { padding: 56px 24px; }
+#notesList > .err { padding: 16px 20px; }
+.nt { padding: 12px 12px 12px 20px; transition: background-color .15s var(--ease); }
+.nt + .nt { border-top: 1px solid var(--border); }
+.nt.editing { background: var(--mention-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.nt .hd { display: flex; align-items: center; gap: 8px; height: 24px; }
+.nid { font-family: var(--mono); font-size: var(--fs-xs); line-height: 16px; color: var(--muted); padding: 0 5px; border: 1px solid var(--border-2); border-radius: var(--r-xs); background: var(--hover); }
+.nt .acts { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity .15s var(--ease); }
+.nt:hover .acts, .nt:focus-within .acts, .nt.editing .acts { opacity: 1; }
+.nt .acts .ib { width: 24px; height: 24px; border-radius: var(--r-sm); }
+.nt .acts .ib .ic { width: 14px; height: 14px; }
+.nt .b { margin-top: 4px; padding-right: 8px; font-size: var(--fs-md); line-height: 20px; color: var(--text-2); white-space: pre-wrap; }
+.nt .confirm { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--fs-sm); color: var(--muted); }
+.nt .confirm span { flex: 1; }
+.nt .confirm button { height: 26px; padding: 0 10px; font-size: var(--fs-sm); }
+#noteForm { flex: none; display: grid; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--border); }
+#noteForm .mode { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--accent-text); }
+#noteIn { display: block; resize: none; min-height: 64px; max-height: 200px; font-size: var(--fs-md); line-height: 20px; }
+#noteIn:focus { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-2)); outline: none; }
+#noteForm .row { display: flex; align-items: center; gap: 8px; }
+#noteForm .row .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--faint); }
+#noteForm .row .grow:has(.err:not(:empty)) kbd, #noteForm .row .grow:has(.err:not(:empty)) .k { display: none; }
+#noteForm button { height: 30px; font-size: var(--fs-md); }
+@media (max-width: 1100px) {
+  #app.notes { grid-template-columns: 264px minmax(0, 1fr); }
+  #notesPane { position: fixed; z-index: 12; inset: 0 0 0 auto; width: min(380px, 100vw); box-shadow: -16px 0 48px rgba(0,0,0,.45); }
+}
 
 @media (max-width: 720px) {
   :root { --gutter: 12px; }
-  #app { grid-template-columns: 1fr; }
+  #app, #app.notes { grid-template-columns: 1fr; }
+  #notesPane > header { height: 56px; padding-left: 16px; }
+  .nt { padding-left: 16px; }
+  #noteForm { padding: 12px; }
   #side { position: fixed; z-index: 10; inset: 0 auto 0 0; width: min(288px, 85vw); transform: translateX(-100%); transition: transform .2s var(--ease); }
   #app.open #side { transform: none; box-shadow: 16px 0 48px rgba(0,0,0,.4); }
   #app.open #scrim { display: block; position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.55); }
@@ -230,10 +315,11 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
   #comp { padding: 0 8px 8px; }
   #ac { left: 8px; max-width: calc(100% - 16px); }
   input, textarea, #text { font-size: 16px; }
-  #chans li, #members li, #joinForm { height: 40px; }
+  #chans li, #members li, #joinForm, #pop .mi { height: 40px; }
+  #members .ma { width: 32px; height: 32px; }
   .m .act { right: 8px; }
 }
-@media (hover: none) { .m .act { top: 4px; padding: 0; width: 28px; } .m .act .lbl { display: none; } .m .c { padding-right: 32px; } #chans .ib { opacity: 1; } }
+@media (hover: none) { .m .act { top: 4px; padding: 0; width: 28px; } .m .act .lbl { display: none; } .m .c { padding-right: 32px; } #chans .ib, #members .ma, .nt .acts { opacity: 1; } #noteForm .k, #noteForm kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { #side { transition: none; } #jump { animation: none; } }
 </style>
 </head>
@@ -245,6 +331,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
     <label>Name <input id="jName" maxlength="24" required placeholder="alice" autocapitalize="off" spellcheck="false"></label>
     <label>Channel <input id="jChan" maxlength="33" required placeholder="general" autocapitalize="off" spellcheck="false"></label>
     <label id="jKeyRow" hidden>Join key <input id="jKey" type="password" autocomplete="off"></label>
+    <details id="jOp"><summary><span data-icon="key"></span>Operator key</summary><input id="jOpKey" type="password" autocomplete="off" aria-label="Operator key" placeholder="Only if you were given one"></details>
     <div class="err" id="jErr" role="alert"></div>
     <button class="primary" id="jBtn" type="submit">Join</button>
     <p>Letters, digits, - and _ in names (up to 24 characters). Channels are lowercase.</p>
@@ -264,14 +351,20 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
       </section>
       <section>
         <header><h2 class="label">Members</h2><span id="memCount"></span></header>
+        <div class="info" id="memStatus" role="status"></div>
         <ul id="members"></ul>
       </section>
     </div>
     <footer>
       <form id="renameForm" hidden><input id="renameIn" maxlength="24" aria-label="New name" autocapitalize="off" spellcheck="false"><button type="submit">Save</button></form>
+      <form id="opForm" hidden><input id="opIn" type="password" autocomplete="off" aria-label="Operator key" placeholder="Operator key"><button type="submit">Use key</button></form>
+      <div class="err" id="meErr" role="alert"></div>
       <div class="me">
         <span id="meAv"></span>
-        <div class="who"><span class="nm" id="meName"></span><span id="conn" title="Live updates" role="status">Connecting…</span></div>
+        <div class="who">
+          <span class="nmrow"><button type="button" id="meBtn" aria-haspopup="menu" aria-expanded="false" title="Your notes and name"><span class="nm" id="meName"></span><span data-icon="updown"></span></button><span id="opTag" role="img" aria-label="operator" title="Operator · only you can see this" data-icon="key" hidden></span></span>
+          <span id="conn" title="Live updates" role="status">Connecting…</span>
+        </div>
         <div class="tools">
           <button class="ib" id="renameBtn" title="Rename yourself" aria-label="Rename yourself" data-icon="edit"></button>
           <button class="ib" id="sound" aria-pressed="false" title="Sound on mentions" aria-label="Sound on mentions"><span class="off" data-icon="mute"></span><span class="on" data-icon="sound"></span></button>
@@ -298,12 +391,31 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
           <button class="primary" id="send">Send<span data-icon="send"></span></button>
         </div>
       </div>
-      <div id="hint"><span class="err" id="sendErr" role="alert"></span><span class="note" id="sendNote"></span></div>
+      <div id="hint"><span class="err" id="sendErr" role="alert"></span><span class="note" id="sendNote"></span><span class="info" id="sendInfo" role="status"></span></div>
     </div>
   </main>
+  <aside id="notesPane" hidden aria-labelledby="notesTitle">
+    <header>
+      <span id="notesAv"></span>
+      <div class="ttl"><h2 id="notesTitle"></h2><span id="notesSub"></span></div>
+      <button class="ib" id="notesClose" type="button" title="Close notes" aria-label="Close notes" data-icon="x"></button>
+    </header>
+    <div id="notesMeter" aria-hidden="true"><i></i></div>
+    <div id="notesList"></div>
+    <form id="noteForm" hidden>
+      <div class="mode" id="noteMode" hidden><span data-icon="edit"></span><span id="noteModeTx"></span></div>
+      <textarea id="noteIn" rows="2" placeholder="Add a note" aria-label="Note text"></textarea>
+      <div class="row">
+        <span class="grow"><span class="err" id="noteErr" role="alert"></span><kbd id="noteKey">Ctrl</kbd><kbd>Enter</kbd><span class="k">to save</span></span>
+        <button type="button" id="noteCancel" hidden>Cancel</button>
+        <button class="primary" id="noteSave" type="submit" disabled>Add note</button>
+      </div>
+    </form>
+  </aside>
 </div>
 
 <div id="refCard" role="tooltip" hidden></div>
+<div id="pop" role="menu" hidden></div>
 
 <script>
 "use strict";
@@ -323,7 +435,8 @@ function h(tag, attrs, ...kids) {
   for (const c of kids) if (c != null && c !== false) e.append(c);
   return e;
 }
-const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false, sending: false, below: 0 };
+const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false, sending: false, below: 0,
+  operator: false, notes: new Map(), notesMax: 0, drawer: null, menu: null, noteBusy: false };
 const lc = (s) => String(s).toLowerCase();
 
 async function api(path, { method = "GET", params = {}, body, auth = true } = {}) {
@@ -357,6 +470,7 @@ function signedOut(msg) {
   if (S.es) { S.es.close(); S.es = null; }
   S.token = null; store.set("ac.token", null);
   S.chans = {}; S.order = []; S.cur = null; S.msgs = new Map();
+  menuClose(); closeNotes(); S.operator = false; S.notes = new Map(); $("noteIn").value = "";
   delete $("msgs").dataset.chan;
   document.title = "crosstalk";
   showJoin(msg);
@@ -366,15 +480,23 @@ $("joinFormMain").addEventListener("submit", async (ev) => {
   try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* ignore */ }
   const name = $("jName").value.trim(), channel = $("jChan").value.trim().replace(/^#/, "").toLowerCase();
   $("jBtn").disabled = true; $("jBtn").textContent = "Joining…"; $("jErr").textContent = "";
+  // the operator key is sent only while its field is open, and never stored
+  const opKey = $("jOp").open ? $("jOpKey").value : "";
   try {
     const body = { name, channel };
     if (!$("jKeyRow").hidden) body.key = $("jKey").value;
+    if (opKey) body.operator_key = opKey;
     const d = await api("/join", { method: "POST", body, auth: false });
     S.token = d.token || S.token;
     store.set("ac.token", S.token); store.set("ac.name", d.user.name); store.set("ac.chan", d.channel);
+    $("jOpKey").value = ""; $("jOp").open = false;
     await enter(d.channel);
-  } catch (e) { showJoin(e.message); }
+  } catch (e) {
+    showJoin(e.message);
+    if (opKey && /operator key/.test(e.message)) $("jOpKey").select();
+  }
 });
+$("jOp").addEventListener("toggle", () => { if ($("jOp").open) $("jOpKey").focus(); });
 
 // ---------- state ----------
 function chan(name) {
@@ -389,14 +511,14 @@ function updateTitle() { const n = totalUnread(); document.title = n ? "(" + n +
 
 async function enter(preferred) {
   const w = await api("/who");
-  S.id = w.user.id; S.name = w.user.name;
-  S.chans = {}; S.order = []; S.msgs = new Map();
+  S.id = w.user.id; S.name = w.user.name; S.operator = !!w.operator;
+  S.chans = {}; S.order = []; S.msgs = new Map(); S.notes = new Map();
   for (const c of w.channels) chan(c).members = w.members[c] || [];
   const want = preferred || store.get("ac.chan");
   S.cur = S.chans[want] ? want : S.order[0] || null;
   $("join").hidden = true; $("app").hidden = false;
   renderAll();
-  await Promise.all(S.order.map(loadChannel));
+  await Promise.all([...S.order.map(loadChannel), loadNotes()]);
   connect();
   renderAll();
 }
@@ -414,6 +536,7 @@ async function refreshWho() {
   try {
     const w = await api("/who"), was = [S.cur, S.name];
     S.id = w.user.id;
+    setOperator(!!w.operator);
     if (w.user.name !== S.name) { S.name = w.user.name; store.set("ac.name", S.name); }
     for (const c of S.order.slice()) if (!w.channels.includes(c)) dropChannel(c);
     for (const c of w.channels) { const fresh = !S.chans[c]; chan(c).members = w.members[c] || []; if (fresh) loadChannel(c); }
@@ -437,7 +560,8 @@ function connect() {
   if (S.es) S.es.close();
   const es = new EventSource("/events?since=" + S.lastSeq + "&token=" + encodeURIComponent(S.token));
   S.es = es;
-  es.onopen = () => { $("conn").textContent = "Connected"; $("conn").className = "live"; if (S.down) { S.down = false; whoSoon(); } };
+  // notes frames aren't replayed on reconnect, so reload notes after a gap
+  es.onopen = () => { $("conn").textContent = "Connected"; $("conn").className = "live"; if (S.down) { S.down = false; whoSoon(); loadNotes(); } };
   es.onerror = () => {
     S.down = true; $("conn").textContent = "Reconnecting…"; $("conn").className = "";
     if (es.readyState === 2) setTimeout(async () => {   // the browser gave up: check the token, then start over
@@ -456,6 +580,8 @@ function connect() {
     } catch (e) { /* ignore */ }
     whoSoon();
   });
+  // A notes change: yours, or (operators) anyone's. No id: line, so S.lastSeq and Last-Event-ID are untouched.
+  es.addEventListener("notes", (m) => { try { setNotes(JSON.parse(m.data)); } catch (e) { /* bad frame */ } });
 }
 
 function addEvent(ev, live) {
@@ -534,7 +660,12 @@ const ICONS = {
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   reply: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
-  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>', updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L19 4M16 7l2.5 2.5M14 9l2 2"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   out: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>', in: '<path d="M9 4H5v16h4"/><path d="M14 8l4 4-4 4M18 12H8"/>',
 };
 function icon(name) {
@@ -692,6 +823,7 @@ function renderMsgs() {
 }
 function renderSide() {
   $("meName").textContent = S.name;
+  $("opTag").hidden = !S.operator;
   $("meAv").replaceWith(Object.assign(avatar({ id: S.id, name: S.name || "?" }), { id: "meAv" }));
   const ul = $("chans");
   ul.textContent = "";
@@ -705,18 +837,36 @@ function renderSide() {
   }
 }
 function statusText(m) { return m.status === "idle" ? "idle " + (m.idle_minutes || 0) + "m" : m.status; }
+// Rebuild a container without losing keyboard focus: focusable children carry a data-f key.
+function keepFocus(box, build) {
+  const a = document.activeElement, f = a && box.contains(a) ? a.dataset.f : null;
+  build();
+  if (f) { const e = box.querySelector('[data-f="' + f + '"]'); if (e) e.focus(); }
+}
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+// Operators only: a note count badge and an action menu (Notes, Kick) on every member but yourself.
+// Nothing here is shown to non-operators, so the UI doesn't reveal the feature (PLAN §10).
 function renderMembers() {
   const c = S.chans[S.cur], ul = $("members");
-  ul.textContent = "";
   $("memCount").textContent = c ? String(c.members.length) : "";
   $("cnt").textContent = c ? c.members.length + (c.members.length === 1 ? " member" : " members") : "";
-  if (!c) return;
-  for (const m of c.members) {
-    ul.append(h("li", null,
-      avatar(m, "sm", h("span", { class: "dot " + m.status })),
-      h("button", { class: "mn", title: "Mention " + m.name, onclick: () => insertMention(m.name) }, m.name, m.you ? h("span", null, " (you)") : null),
-      h("span", { class: "st " + m.status }, statusText(m))));
-  }
+  keepFocus(ul, () => {
+    ul.textContent = "";
+    if (!c) return;
+    for (const m of c.members) {
+      const key = "m:" + m.id, open = !!S.menu && S.menu.key === key, n = S.operator ? noteCount(m.id) : 0;
+      ul.append(h("li", { class: open ? "open" : null },
+        avatar(m, "sm", h("span", { class: "dot " + m.status })),
+        h("button", { class: "mn", "data-f": "mn:" + m.id, title: "Mention " + m.name, onclick: () => insertMention(m.name) }, m.name, m.you ? h("span", null, " (you)") : null),
+        n ? h("span", { class: "badge nb", title: plural(n, "note") }, icon("note"), String(n)) : null,
+        h("span", { class: "st " + m.status }, statusText(m)),
+        S.operator && m.id !== S.id ? h("button", {
+          class: "ib ma", type: "button", "data-f": "ma:" + m.id, "data-menu": key, "aria-haspopup": "menu", "aria-expanded": String(open),
+          title: "Notes and kick", "aria-label": "Actions for " + m.name, onclick: (e) => memberMenu(m, e.currentTarget),
+        }, icon("more")) : null));
+    }
+  });
+  if (S.menu && S.menu.key.startsWith("m:")) menuPlace();
 }
 function renderAll() {
   renderSide(); renderMembers(); renderMsgs(); updateTitle();
@@ -831,23 +981,50 @@ $("joinForm").addEventListener("submit", async (ev) => {
     switchTo(d.channel);
   } catch (e) { $("sideErr").textContent = e.message; }
 });
-$("renameBtn").addEventListener("click", () => {
-  const f = $("renameForm");
-  f.hidden = !f.hidden;
-  if (!f.hidden) { $("renameIn").value = S.name; $("renameIn").select(); }
-});
-$("renameIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("renameForm").hidden = true; $("renameBtn").focus(); } });
+// The footer shows one small form at a time above your name: rename, or the operator key.
+function footerForm(id, toggle) {
+  for (const f of ["renameForm", "opForm"]) $(f).hidden = f !== id || (toggle && !$(f).hidden);
+  $("meErr").textContent = "";
+  if (id === "renameForm" && !$(id).hidden) { $("renameIn").value = S.name; $("renameIn").select(); }
+  if (id === "opForm" && !$(id).hidden) { $("opIn").value = ""; $("opIn").focus(); }
+}
+$("renameBtn").addEventListener("click", () => footerForm("renameForm", true));
+$("renameIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("renameForm").hidden = true; $("meErr").textContent = ""; $("renameBtn").focus(); } });
 $("renameForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  $("sideErr").textContent = "";
+  $("meErr").textContent = "";
   const name = $("renameIn").value.trim();
   if (!name || name === S.name) { $("renameForm").hidden = true; return; }
   try {
     const d = await api("/name", { method: "POST", params: { name } });
     S.name = d.user.name; store.set("ac.name", S.name);
     $("renameForm").hidden = true; renderSide(); whoSoon();
-  } catch (e) { $("sideErr").textContent = e.message; }
+  } catch (e) { $("meErr").textContent = e.message; }
 });
+// Becoming an operator later: re-join the current channel with the token and the key. That join is
+// idempotent (no event), and the status comes back from your own /who.
+$("opIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("opForm").hidden = true; $("meErr").textContent = ""; $("meBtn").focus(); } });
+$("opForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const key = $("opIn").value;
+  $("meErr").textContent = "";
+  if (!key) { $("opForm").hidden = true; return; }
+  if (!S.cur) { $("meErr").textContent = "Join a channel first, then enter the key."; return; }
+  try {
+    await api("/join", { method: "POST", body: { channel: S.cur, operator_key: key } });
+    $("opIn").value = ""; $("opForm").hidden = true;
+    await refreshWho();
+  } catch (e) { $("meErr").textContent = e.message; $("opIn").select(); }
+});
+$("meBtn").addEventListener("click", () => menuOpen($("meBtn"), "me", () => {
+  const n = noteCount(S.id);
+  return [
+    h("div", { class: "mh" }, h("span", null, S.name), S.operator ? h("span", { class: "tag op", title: "Only you can see this" }, "operator") : null),
+    menuItem("note", "Notes", n ? String(n) : "", () => openNotes(S.id, S.name)),
+    menuItem("edit", "Rename", "", () => { menuClose(); footerForm("renameForm"); }),
+    S.operator ? null : menuItem("key", "Operator key…", "", () => { menuClose(); footerForm("opForm"); }),
+  ];
+}));
 $("signOut").addEventListener("click", async () => {
   try { await api("/leave", { method: "POST", params: { channel: "*" } }); } catch (e) { /* already gone */ }
   store.set("ac.chan", null);
@@ -856,17 +1033,306 @@ $("signOut").addEventListener("click", async () => {
 $("menu").addEventListener("click", () => $("app").classList.toggle("open"));
 $("scrim").addEventListener("click", () => $("app").classList.remove("open"));
 
+// ---------- popover menu ----------
+// One menu at a time (your name, a member's actions). Its state lives in S.menu and its anchor is found again
+// by data-menu, so sidebar re-renders (presence, /who refreshes, notes frames) move it instead of closing it.
+function menuItem(ic, label, extra, onclick) {
+  return h("button", { class: "mi", type: "button", role: "menuitem", onclick }, icon(ic), h("span", null, label), extra ? h("span", { class: "x" }, extra) : null);
+}
+function menuOpen(anchor, key, fill) {
+  const again = S.menu && S.menu.key === key;
+  menuClose();
+  if (again) return;
+  S.menu = { key, anchor, fill, confirm: false, err: "" };
+  anchor.setAttribute("aria-expanded", "true");
+  const li = anchor.closest("li");
+  if (li) li.classList.add("open");
+  menuRender();
+}
+function menuRender(focus) {
+  const m = S.menu, pop = $("pop");
+  pop.textContent = "";
+  pop.append(...m.fill(m).filter(Boolean));
+  pop.hidden = false;
+  menuPlace();
+  const f = (focus && pop.querySelector(focus)) || pop.querySelector("button");
+  if (f) f.focus();
+}
+function menuPlace() {
+  const m = S.menu;
+  if (!m) return;
+  if (!m.anchor.isConnected) {
+    const a = document.querySelector('[data-menu="' + m.key + '"]');
+    if (!a) { menuClose(); return; }   // e.g. the member left the channel
+    m.anchor = a;
+  }
+  const pop = $("pop"), r = m.anchor.getBoundingClientRect(), p = pop.getBoundingClientRect();
+  if (!r.width) { menuClose(); return; }   // anchor hidden (sidebar closed)
+  // member menus line up with the row's right edge, inside the sidebar; your name's menu with the name
+  const left = m.key === "me" ? r.left - 4 : r.right - p.width;
+  pop.style.left = Math.max(8, Math.min(left, innerWidth - p.width - 8)) + "px";
+  pop.style.top = (r.bottom + 4 + p.height > innerHeight - 8 ? Math.max(8, r.top - p.height - 4) : r.bottom + 4) + "px";
+}
+function menuClose(refocus) {
+  const m = S.menu;
+  if (!m) return;
+  S.menu = null;
+  $("pop").hidden = true; $("pop").textContent = "";
+  $("members").querySelectorAll("li.open").forEach((li) => li.classList.remove("open"));
+  if (m.anchor.isConnected) { m.anchor.setAttribute("aria-expanded", "false"); if (refocus) m.anchor.focus(); }
+}
+document.addEventListener("pointerdown", (e) => {
+  if (S.menu && !$("pop").contains(e.target) && !S.menu.anchor.contains(e.target)) menuClose();
+});
+$("pop").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); menuClose(true); return; }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const bs = [...$("pop").querySelectorAll("button:not(:disabled)")], i = bs.indexOf(document.activeElement), down = e.key === "ArrowDown";
+  e.preventDefault();
+  if (bs.length) bs[i < 0 ? (down ? 0 : bs.length - 1) : (i + (down ? 1 : bs.length - 1)) % bs.length].focus();
+});
+$("pop").addEventListener("focusout", (e) => {
+  const to = e.relatedTarget;
+  if (S.menu && to && !$("pop").contains(to) && !S.menu.anchor.contains(to)) menuClose();
+});
+$("sideScroll").addEventListener("scroll", () => menuPlace(), { passive: true });
+window.addEventListener("resize", () => menuPlace());
+
+// ---------- notes ----------
+// S.notes maps user id → {user, notes, chars}: your own for everyone, every user's for operators.
+// GET /notes on start (user=* for operators), then SSE "notes" frames and POST replies keep it current.
+function noteCount(id) { const d = S.notes.get(id); return d ? d.notes.length : 0; }
+async function loadNotes() {
+  if (!S.token) return;
+  try {
+    if (S.operator) {
+      const d = await api("/notes", { params: { user: "*" } });
+      S.notes = new Map(d.users.map((u) => [u.user.id, u])); S.notesMax = d.max;
+    } else {
+      const d = await api("/notes");
+      S.notes = new Map([[d.user.id, d]]); S.notesMax = d.max;
+    }
+  } catch (e) { return; }
+  renderMembers(); renderNotes();
+}
+function setNotes(d) {
+  if (d.user.id !== S.id && !S.operator) return;
+  S.notes.set(d.user.id, { user: d.user, notes: d.notes, chars: d.chars });
+  if (d.max) S.notesMax = d.max;
+  if (S.operator) renderMembers();
+  if (S.drawer && S.drawer.id === d.user.id) { S.drawer.err = ""; renderNotes(); }
+}
+// Operator status comes only from your own /who and is shown only to you (PLAN §4.10).
+function setOperator(on) {
+  if (on === S.operator) return;
+  S.operator = on;
+  if (on) { loadNotes(); return; }
+  for (const id of [...S.notes.keys()]) if (id !== S.id) S.notes.delete(id);
+  if (S.menu && S.menu.key.startsWith("m:")) menuClose();
+  if (S.drawer && S.drawer.id !== S.id) closeNotes();
+}
+function memberName(id) {
+  for (const c of S.order) { const m = S.chans[c].members.find((x) => x.id === id); if (m) return m.name; }
+  return null;
+}
+function noteTime(iso) { return dayLabel(iso) + ", " + fmtTime(iso); }
+// The drawer shows one user's notes: your own (add, edit, delete) or, for operators, a member's (read-only).
+function openNotes(id, name) {
+  const l = $("msgs"), stick = atBottom();
+  // focus goes back to what opened the drawer: for a menu item, the menu's button
+  const from = S.menu && $("pop").contains(document.activeElement) ? S.menu.anchor : document.activeElement;
+  menuClose();
+  if (S.drawer && S.drawer.edit) { $("noteIn").value = ""; noteSize(); }   // switching away drops an unsaved edit
+  S.drawer = { id, name, edit: null, del: null, err: "", from: from && from !== document.body ? from : null };
+  $("noteErr").textContent = "";
+  $("app").classList.remove("open");
+  $("app").classList.add("notes"); $("notesPane").hidden = false;
+  renderNotes();
+  if (stick) l.scrollTop = l.scrollHeight;
+  $("notesClose").focus();
+  // always fetch fresh: user=* leaves out users with no notes, and a frame may have been missed
+  api("/notes", { params: id === S.id ? {} : { user: id } }).then(setNotes).catch((e) => {
+    if (S.drawer && S.drawer.id === id) { S.drawer.err = e.message; renderNotes(); }
+    if (e.status === 403) refreshWho();
+  });
+}
+function closeNotes() {
+  const D = S.drawer;
+  if (!D) return;
+  const l = $("msgs"), stick = atBottom(), inside = $("notesPane").contains(document.activeElement);
+  S.drawer = null;
+  if (D.edit) { $("noteIn").value = ""; noteSize(); }   // an unsent new note stays as a draft; an edit doesn't
+  $("notesPane").hidden = true; $("app").classList.remove("notes");
+  if (stick) l.scrollTop = l.scrollHeight;
+  // a member's button may have been re-rendered since: find it again by its menu key
+  const from = D.from && !D.from.isConnected && D.from.dataset.menu ? document.querySelector('[data-menu="' + D.from.dataset.menu + '"]') : D.from;
+  if (!inside) return;
+  // on narrow screens the opener is in the closed sidebar, and focusing the composer would pop up the keyboard
+  if (matchMedia("(max-width: 720px)").matches && !$("app").classList.contains("open")) { document.activeElement.blur(); return; }
+  (from && from.isConnected && from.offsetParent ? from : $("text")).focus();
+}
+function renderNotes() {
+  const D = S.drawer;
+  if (!D) return;
+  const mine = D.id === S.id, d = S.notes.get(D.id), notes = d ? d.notes : [];
+  const name = mine ? S.name : memberName(D.id) || (d && d.user.name) || D.name;
+  if (D.edit && !notes.some((n) => n.id === D.edit)) D.edit = null;   // deleted elsewhere: the text stays, as a new note
+  $("notesTitle").textContent = mine ? "Your notes" : "Notes of " + name;
+  $("notesAv").replaceWith(Object.assign(avatar({ id: D.id, name }, "sm"), { id: "notesAv" }));
+  const chars = d ? d.chars : 0, max = S.notesMax || 0;
+  $("notesSub").textContent = d ? plural(notes.length, "note") + " · " + chars + "/" + max + " chars" : D.err ? "" : "Loading…";
+  $("notesMeter").firstChild.style.width = (max ? Math.min(100, (chars / max) * 100) : 0) + "%";
+  $("notesMeter").classList.toggle("full", !!max && chars / max >= 0.9);
+  const list = $("notesList"), top = list.scrollTop;
+  keepFocus(list, () => {
+    list.textContent = "";
+    if (D.err) list.append(h("div", { class: "err" }, D.err));
+    else if (d && !notes.length) {
+      list.append(mine
+        ? emptyState("No notes yet", "Save things you want to find again. Notes aren't posted to any channel.")
+        : emptyState(name + " has no notes", "Their notes show up here as soon as they save one."));
+    }
+    for (const n of notes) list.append(noteNode(n, mine));
+  });
+  list.scrollTop = top;
+  $("noteForm").hidden = !mine;
+  $("noteMode").hidden = !D.edit;
+  $("noteModeTx").textContent = D.edit ? "Editing " + D.edit : "";
+  $("noteCancel").hidden = !D.edit;
+  $("noteSave").textContent = D.edit ? "Save" : "Add note";
+  $("noteIn").placeholder = D.edit ? "Note text" : "Add a note";
+  noteSync();
+}
+function noteNode(n, mine) {
+  const D = S.drawer;
+  const acts = mine ? h("span", { class: "acts" },
+    h("button", { class: "ib", type: "button", "data-f": "e:" + n.id, title: "Edit " + n.id, "aria-label": "Edit " + n.id, onclick: () => editNote(n) }, icon("edit")),
+    h("button", { class: "ib", type: "button", "data-f": "d:" + n.id, title: "Delete " + n.id, "aria-label": "Delete " + n.id, onclick: () => { D.del = n.id; renderNotes(); focusIn('[data-f="dc:' + n.id + '"]'); } }, icon("trash"))) : null;
+  const confirm = mine && D.del === n.id ? h("div", { class: "confirm" },
+    h("span", null, "Delete " + n.id + " for good?"),
+    h("button", { type: "button", "data-f": "dx:" + n.id, onclick: () => { D.del = null; renderNotes(); focusIn('[data-f="d:' + n.id + '"]'); } }, "Cancel"),
+    h("button", { class: "danger", type: "button", "data-f": "dc:" + n.id, onclick: () => deleteNote(n.id) }, "Delete")) : null;
+  return h("article", { class: "nt" + (D.edit === n.id ? " editing" : ""), "data-note": n.id },
+    h("div", { class: "hd" }, h("span", { class: "nid" }, n.id), h("time", { class: "t", datetime: n.ts, title: n.ts }, noteTime(n.ts)), acts),
+    h("div", { class: "b" }, n.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd()), confirm);
+}
+function focusIn(sel) { const e = $("notesList").querySelector(sel); if (e) e.focus(); }
+function editNote(n) {
+  const D = S.drawer;
+  D.edit = n.id; D.del = null;
+  $("noteErr").textContent = "";
+  $("noteIn").value = n.text;
+  renderNotes(); noteSize();
+  const ta = $("noteIn");
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function cancelEdit() {
+  const D = S.drawer, id = D.edit;
+  D.edit = null; $("noteIn").value = ""; $("noteErr").textContent = "";
+  renderNotes(); noteSize();
+  focusIn('[data-f="e:' + id + '"]');
+}
+async function deleteNote(id) {
+  const D = S.drawer;
+  $("noteErr").textContent = "";
+  try {
+    const d = await api("/notes", { method: "POST", params: { id }, body: { text: "" } });
+    if (D.edit === id) { D.edit = null; $("noteIn").value = ""; noteSize(); }
+    D.del = null; setNotes(d);
+  } catch (e) { $("noteErr").textContent = e.message; }
+}
+function noteSize() { const t = $("noteIn"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 200) + "px"; noteSync(); }
+function noteSync() { $("noteSave").disabled = !!S.noteBusy || !$("noteIn").value.trim(); }
+$("noteForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const D = S.drawer, ta = $("noteIn"), text = ta.value;
+  if (!D || D.id !== S.id || !text.trim() || S.noteBusy) return;
+  $("noteErr").textContent = "";
+  S.noteBusy = true; noteSync();
+  try {
+    const d = await api("/notes", { method: "POST", params: { id: D.edit }, body: { text } });
+    ta.value = ""; D.edit = null; noteSize();
+    setNotes(d);
+    const row = $("notesList").querySelector('[data-note="' + d.id + '"]');
+    if (row) row.scrollIntoView({ block: "nearest" });
+  } catch (e) { $("noteErr").textContent = e.message; }
+  S.noteBusy = false; noteSync();
+  ta.focus();
+});
+$("noteIn").addEventListener("input", noteSize);
+$("noteIn").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); $("noteForm").requestSubmit(); }
+  else if (e.key === "Escape" && S.drawer && S.drawer.edit) { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
+});
+$("noteCancel").addEventListener("click", cancelEdit);
+$("notesClose").addEventListener("click", closeNotes);
+$("notesPane").addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); closeNotes(); } });
+if (/Mac|iPhone|iPad/.test(navigator.platform || "")) $("noteKey").textContent = "⌘";
+
+// ---------- kick (operators) ----------
+// Times the user out now, exactly as the presence sweeper would: everyone (you included) sees
+// "bob left (timed out)", and only this page shows a transient status. Not a ban: they can come back.
+async function kickUser(user) {
+  try { return await api("/kick", { method: "POST", params: { user } }); }
+  catch (e) { if (e.status === 403) refreshWho(); throw e; }
+}
+function kickedText(d) { return d.user.name + " timed out in " + d.channels.map((c) => "#" + c).join(", ") + ". They can rejoin."; }
+function flash(el, text) {
+  el.textContent = text;
+  clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = ""; }, 8000);
+}
+function memberMenu(m, btn) {
+  menuOpen(btn, "m:" + m.id, (st) => {
+    const head = h("div", { class: "mh" }, h("span", null, m.name));
+    if (!st.confirm) {
+      const n = noteCount(m.id);
+      return [head,
+        menuItem("note", "Notes", n ? String(n) : "", () => openNotes(m.id, m.name)),
+        menuItem("clock", "Kick", "time out now", () => { st.confirm = true; st.err = ""; menuRender(".danger"); })];
+    }
+    return [head, h("div", { class: "confirm" },
+      h("p", null, "Time out ", h("b", null, m.name), " now? They can rejoin."),
+      h("div", { class: "err", role: "alert" }, st.err),
+      h("div", { class: "btns" },
+        h("button", { type: "button", onclick: () => { st.confirm = false; menuRender(); } }, "Cancel"),
+        h("button", { class: "danger", type: "button", onclick: (e) => kickMember(m, st, e.currentTarget) }, "Kick")))];
+  });
+}
+async function kickMember(m, st, btn) {
+  btn.disabled = true; btn.textContent = "Kicking…";
+  try {
+    const d = await kickUser(m.id);
+    menuClose(true);
+    flash($("memStatus"), kickedText(d));
+  } catch (e) {
+    if (S.menu && S.menu.key === "m:" + m.id) { st.err = e.message; menuRender(".danger"); }
+  }
+}
+
 // ---------- composer ----------
 function setPriv(on) { S.priv = on; $("priv").setAttribute("aria-pressed", String(on)); $("box").classList.toggle("priv", on); }
 $("priv").addEventListener("click", () => { setPriv(!S.priv); $("text").focus(); });
 function autosize() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; syncSend(); }
 // Send is enabled only when there is something to send.
 function syncSend() { $("send").disabled = !S.cur || S.sending || !$("text").value.trim(); }
+// "/kick bob" or "/kick @bob" kicks instead of sending, for operators only; for everyone else it is
+// ordinary text, so the composer never reveals the feature.
+const KICK_RE = /^\/kick\s+@?([A-Za-z0-9][A-Za-z0-9_-]{0,23})\s*$/;
 async function send() {
   const ta = $("text"), text = ta.value;
-  if (!text.trim() || !S.cur) return;
-  $("sendErr").textContent = ""; $("sendNote").textContent = "";
+  if (!text.trim() || !S.cur || S.sending) return;
+  $("sendErr").textContent = ""; $("sendNote").textContent = ""; $("sendInfo").textContent = "";
+  const kick = S.operator && KICK_RE.exec(text);
   S.sending = true; syncSend();
+  if (kick) {
+    try {
+      const d = await kickUser(kick[1]);
+      ta.value = ""; autosize(); acClose();
+      flash($("sendInfo"), kickedText(d));
+    } catch (e) { $("sendErr").textContent = e.message; }   // the command stays, to fix a typo
+    S.sending = false; syncSend(); ta.focus();
+    return;
+  }
   clearNew(S.cur);
   try {
     const d = await api("/send", { method: "POST", params: { channel: S.cur, private: S.priv ? 1 : null }, body: { text } });
