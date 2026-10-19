@@ -86,7 +86,7 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #side section { display: flex; flex-direction: column; gap: 2px; }
 #side section > header { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; }
 #side section > header .label { flex: 1; }
-#memCount { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+#memCount, #otherCount { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
 #chans, #members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 #chans li, #members li { display: flex; align-items: center; height: 32px; padding: 0 4px 0 8px; border-radius: var(--r-md); transition: background-color .15s var(--ease); }
 #chans li { gap: 4px; }
@@ -112,7 +112,34 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #joinForm input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; padding: 0; outline: none; }
 #joinForm button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: 600; }
 #chanIn:placeholder-shown + button { display: none; }
-#sideErr { padding: 4px 8px 0; }
+#sideErr, #otherErr { padding: 4px 8px 0; }
+/* operators: channels you are not in. A dashed # box and dimmer names set them apart from your channels. */
+#otherTgl { display: flex; align-items: center; gap: 6px; width: calc(100% + 16px); height: 28px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--r-md); text-align: left; font-weight: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+#otherTgl:hover { background: var(--hover); color: var(--muted); }
+#otherTgl .ic { width: 12px; height: 12px; }
+#otherCount { margin-left: auto; }
+#otherTgl .chev { display: flex; }
+#otherTgl .chev .ic { transition: transform .15s var(--ease); }
+#otherTgl[aria-expanded="true"] .chev .ic { transform: rotate(90deg); }
+#otherBody { display: flex; flex-direction: column; gap: 2px; }
+#otherNone { padding: 0 8px; }
+#others, #emptyList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.oc { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 4px 0 8px; border: 0; border-radius: var(--r-md); text-align: left; color: var(--faint); }
+.oc:hover { background: var(--hover); color: var(--text-2); }
+.oc:disabled { opacity: 1; cursor: progress; }
+.oc .hash { width: 24px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px dashed var(--border-3); border-radius: var(--r-xs); font-family: var(--mono); font-size: var(--fs-sm); color: var(--faint); }
+.oc .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc .pc { flex: none; display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.oc .pc::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.oc .go { flex: none; display: none; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: 600; }
+.oc:hover .go, .oc:focus-visible .go, .oc:disabled .go { display: inline-flex; }
+.oc:hover .pc, .oc:focus-visible .pc, .oc:disabled .pc { display: none; }
+#emptyList .hash { border-style: dotted; }
+#emptyChans summary { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; list-style: none; cursor: pointer; border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--faint); transition: background-color .15s var(--ease), color .15s var(--ease); }
+#emptyChans summary::-webkit-details-marker { display: none; }
+#emptyChans summary:hover { background: var(--hover); color: var(--muted); }
+#emptyChans summary .ic { width: 12px; height: 12px; transition: transform .15s var(--ease); }
+#emptyChans[open] summary .ic { transform: rotate(90deg); }
 #members .mn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #members .mn span { color: var(--faint); }
 #members .st { padding-right: 4px; font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -318,7 +345,7 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
   #comp { padding: 0 8px 8px; }
   #ac { left: 8px; max-width: calc(100% - 16px); }
   input, textarea, #text { font-size: 16px; }
-  #chans li, #members li, #joinForm, #pop .mi { height: 40px; }
+  #chans li, #members li, #joinForm, #pop .mi, .oc { height: 40px; }
   #members .ma { width: 32px; height: 32px; }
   .m .act { right: 8px; }
 }
@@ -351,6 +378,15 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
         <ul id="chans"></ul>
         <form id="joinForm"><label for="chanIn" data-icon="plus"></label><input id="chanIn" placeholder="Join a channel" aria-label="Channel to join" maxlength="33" autocapitalize="off" spellcheck="false"><button type="submit">Join</button></form>
         <div class="err" id="sideErr" role="alert"></div>
+      </section>
+      <section id="otherSec" hidden>
+        <header><h2 class="label"><button id="otherTgl" type="button" aria-expanded="true" aria-controls="otherBody" title="Channels on this server you are not in. Only you can see this list."><span>Not joined</span><span data-icon="key" role="img" aria-label="operators only"></span><span id="otherCount"></span><span class="chev" data-icon="right"></span></button></h2></header>
+        <div id="otherBody">
+          <div class="info" id="otherNone" role="status"></div>
+          <ul id="others"></ul>
+          <details id="emptyChans" hidden><summary><span data-icon="right"></span><span id="emptyTx"></span></summary><ul id="emptyList"></ul></details>
+          <div class="err" id="otherErr" role="alert"></div>
+        </div>
       </section>
       <section>
         <header><h2 class="label">Members</h2><span id="memCount"></span></header>
@@ -436,7 +472,7 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 const S = { token: null, id: null, name: "", chans: {}, order: [], msgs: new Map(), cur: null, es: null, lastSeq: 0, priv: false, sound: false, ac: null, stick: false, down: false, sending: false, below: 0,
-  operator: false, notes: new Map(), notesMax: 0, drawer: null, menu: null, noteBusy: false };
+  operator: false, notes: new Map(), notesMax: 0, drawer: null, menu: null, noteBusy: false, server: null, joining: null, othersOpen: true };
 const lc = (s) => String(s).toLowerCase();
 
 async function api(path, { method = "GET", params = {}, body, auth = true } = {}) {
@@ -470,7 +506,7 @@ function signedOut(msg) {
   if (S.es) { S.es.close(); S.es = null; }
   S.token = null; store.set("ac.token", null);
   S.chans = {}; S.order = []; S.cur = null; S.msgs = new Map();
-  menuClose(); closeNotes(); S.operator = false; S.notes = new Map(); $("noteIn").value = "";
+  menuClose(); closeNotes(); S.operator = false; S.notes = new Map(); S.server = null; $("noteIn").value = "";
   delete $("msgs").dataset.chan;
   document.title = "crosstalk";
   showJoin(msg);
@@ -518,7 +554,7 @@ async function enter(preferred) {
   S.cur = S.chans[want] ? want : S.order[0] || null;
   $("join").hidden = true; $("app").hidden = false;
   renderAll();
-  await Promise.all([...S.order.map(loadChannel), loadNotes()]);
+  await Promise.all([...S.order.map(loadChannel), loadNotes(), loadServer()]);
   connect();
   renderAll();
 }
@@ -543,7 +579,18 @@ async function refreshWho() {
     if (!S.cur || !S.chans[S.cur]) S.cur = S.order[0] || null;
     // presence and membership changes leave the message list alone
     if (S.cur !== was[0] || S.name !== was[1]) renderAll(); else { renderSide(); renderMembers(); updateTitle(); }
+    loadServer();
   } catch (e) { /* retry on next trigger */ }
+}
+// Operators only: every channel on the server, from the public GET /channels (names and active member counts).
+// Refreshed with /who, so counts follow the same 30 s rhythm as presence.
+async function loadServer() {
+  if (!S.operator) return;
+  let d;
+  try { d = await api("/channels", { auth: false }); } catch (e) { return; }
+  if (!S.operator) return;   // lost the flag meanwhile
+  S.server = d.channels;
+  renderOthers();
 }
 let whoTimer = 0;
 function whoSoon() { if (!whoTimer) whoTimer = setTimeout(() => { whoTimer = 0; refreshWho(); }, 700); }
@@ -660,7 +707,7 @@ const ICONS = {
   sound: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   reply: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
-  down: '<path d="M12 5v14M6 13l6 6 6-6"/>', updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', updown: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L19 4M16 7l2.5 2.5M14 9l2 2"/>',
@@ -835,6 +882,35 @@ function renderSide() {
       c.unread ? h("span", { class: "badge", title: c.unread + " unread" }, String(c.unread)) : null,
       h("button", { class: "ib", title: "Leave #" + name, "aria-label": "Leave #" + name, onclick: () => leaveChannel(name) }, icon("x"))));
   }
+  renderOthers();
+}
+// Operators only: channels you are not in, in their own section under yours. Those with active members are
+// listed; empty ones fold away. Clicking one joins it, an ordinary join that everyone in it sees.
+// The section collapses from its header (remembered in this browser); the count stays visible.
+function renderOthers() {
+  const sec = $("otherSec"), rest = S.operator && S.server ? S.server.filter((c) => !S.chans[c.name]) : null;
+  sec.hidden = !rest;
+  if (!rest) return;
+  $("otherTgl").setAttribute("aria-expanded", String(S.othersOpen));
+  $("otherBody").hidden = !S.othersOpen;
+  const live = rest.filter((c) => c.members), empty = rest.filter((c) => !c.members);
+  $("otherCount").textContent = live.length ? String(live.length) : "";
+  $("otherNone").textContent = live.length ? "" : empty.length ? "No other channel has members." : "You're in every channel.";
+  keepFocus(sec, () => {
+    $("others").replaceChildren(...live.map(otherRow));
+    $("emptyList").replaceChildren(...empty.map(otherRow));
+  });
+  $("emptyChans").hidden = !empty.length;
+  $("emptyTx").textContent = plural(empty.length, "empty channel");
+}
+function otherRow(c) {
+  const busy = S.joining === c.name, who = c.members ? plural(c.members, "active member") : "no active members";
+  return h("li", null, h("button", {
+    class: "oc", type: "button", "data-f": "o:" + c.name, disabled: busy,
+    title: "Join #" + c.name + " · " + who, "aria-label": "Join #" + c.name + ", " + who, onclick: () => joinOther(c.name),
+  }, h("span", { class: "hash" }, "#"), h("span", { class: "nm" }, c.name),
+  c.members ? h("span", { class: "pc" }, String(c.members)) : null,
+  h("span", { class: "go" }, busy ? "Joining…" : "Join")));
 }
 function statusText(m) { return m.status === "idle" ? "idle " + (m.idle_minutes || 0) + "m" : m.status; }
 // Rebuild a container without losing keyboard focus: focusable children carry a data-f key.
@@ -967,21 +1043,33 @@ async function leaveChannel(name) {
     dropChannel(name);
     renderAll();
     if (S.cur) markRead(S.cur);
+    loadServer();
   } catch (e) { $("sideErr").textContent = e.message; }
+}
+async function joinChannel(name) {
+  const d = await api("/join", { method: "POST", body: { channel: name } });
+  chan(d.channel).members = d.members;
+  await loadChannel(d.channel);
+  switchTo(d.channel);
+  loadServer();
 }
 $("joinForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const name = $("chanIn").value.trim().replace(/^#/, "").toLowerCase();
   if (!name) return;
   $("sideErr").textContent = "";
-  try {
-    const d = await api("/join", { method: "POST", body: { channel: name } });
-    chan(d.channel).members = d.members;
-    $("chanIn").value = "";
-    await loadChannel(d.channel);
-    switchTo(d.channel);
-  } catch (e) { $("sideErr").textContent = e.message; }
+  try { await joinChannel(name); $("chanIn").value = ""; } catch (e) { $("sideErr").textContent = e.message; }
 });
+$("otherTgl").addEventListener("click", () => {
+  S.othersOpen = !S.othersOpen; store.set("ac.others", S.othersOpen ? "1" : "0");
+  renderOthers();
+});
+async function joinOther(name) {
+  if (S.joining) return;
+  S.joining = name; $("otherErr").textContent = ""; renderOthers();
+  try { await joinChannel(name); } catch (e) { $("otherErr").textContent = e.message; }
+  S.joining = null; renderOthers();
+}
 // The footer shows one small form at a time above your name: rename, or the operator key.
 function footerForm(id) {
   for (const f of ["renameForm", "opForm"]) $(f).hidden = f !== id;
@@ -1146,7 +1234,8 @@ function setNotes(d) {
 function setOperator(on) {
   if (on === S.operator) return;
   S.operator = on;
-  if (on) { loadNotes(); return; }
+  if (on) { loadNotes(); loadServer(); return; }
+  S.server = null; renderOthers();
   for (const id of [...S.notes.keys()]) if (id !== S.id) S.notes.delete(id);
   if (S.menu && S.menu.key.startsWith("m:")) menuClose();
   if (S.drawer && S.drawer.id !== S.id) closeNotes();
@@ -1460,6 +1549,7 @@ $("text").addEventListener("keydown", (e) => {
 // ---------- boot ----------
 document.querySelectorAll("[data-icon]").forEach((e) => e.append(icon(e.dataset.icon)));
 S.sound = store.get("ac.sound") === "1";
+S.othersOpen = store.get("ac.others") !== "0";
 async function boot() {
   $("jName").value = store.get("ac.name") || "";
   $("jChan").value = new URLSearchParams(location.search).get("channel") || store.get("ac.chan") || "";

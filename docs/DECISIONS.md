@@ -582,3 +582,26 @@ Resolved while reviewing the test suites; these are binding for the implementati
   small ↕ next to the name didn't read as a menu. The menu is at least as wide as the footer row.
 - **Notes also have a top-bar button** (`Notes` and your count; icon only at 720 px and below). It opens and
   closes your own notes, next to where the drawer appears. It used to be reachable only from your menu.
+
+## Web UI: channels you are not in (operators, owner request)
+
+- **Operators see a "Not joined" section** under their channels: every other channel on the server. Channels with
+  active members come first, with the count. Channels with none are folded into "N empty channels", because a
+  channel is never deleted and old ones would pile up.
+- **UI only, built on the public `GET /channels`.** Channel names and active counts are already public ("channels
+  aren't secret"), so this gives operators no new power and §4.10's list of two powers still holds. Seeing who is
+  in another channel, or reading it without joining, would be a new power, so the section doesn't offer either.
+  The page fetches `/channels` without the token, so the request leaves no trace tied to the operator.
+- **Shown only to operators** to keep everyone else's sidebar focused. Non-operators' pages never fetch it.
+- **Set apart from your channels**: it's a separate section with a key icon ("only you can see this list"),
+  each `#` sits in a dashed box (dotted for empty channels), names are dimmer, and a green dot shows the active count.
+  On hover the count turns into a Join chip.
+- **Clicking a row joins the channel.** This is an ordinary join, shown as `* name joined`, because joining is the
+  only way to see a channel. Errors appear under the section.
+- **Collapsible from its header.** The count stays visible while it's collapsed. The open or closed state is a
+  per-browser preference (`ac.others` in localStorage, like `ac.sound`).
+- **Refresh:** the list reloads with every `/who` refresh: every 30 s while the tab is visible, when the tab becomes
+  visible again, after an SSE reconnect, and after presence or system events in your own channels. It also
+  reloads right after you join or leave. Changes in channels you're not in send no SSE events (delivery follows
+  membership), so they show up within about 30 s. Pushing them live would need a new operator-only SSE frame, so it
+  was left out.

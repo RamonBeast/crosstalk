@@ -728,6 +728,7 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 - **Your notes** are available to every user from your own name in the sidebar: a panel listing them, live via SSE `notes` frames.
 - **Operator key.** The join screen has an optional operator key field. A signed-in user can enter it later from their own name's menu (the UI re-sends `/join` for the current channel with the token and `operator_key`). The UI learns operator status from its own `/who?format=json` (`"operator": true`) and never shows it to anyone but that user.
 - **Operators only:** each member row gets an action menu with **Notes** (that member's notes, live) and **Kick** (with an inline confirm step, explained as "time them out now; they can rejoin"). Typing `/kick name` or `/kick @name` in the composer does the same; for non-operators `/kick …` is sent as ordinary text, so the UI never reveals the feature. Member rows show a note count badge. The UI loads `GET /notes?user=*` on start.
+- **Operators only: channels you are not in.** A collapsible "Not joined" section under your channels lists every other channel from the public `GET /channels`: those with active members (with the count), then the empty ones folded away. A dashed `#` box and dimmer names set them apart from your channels. Clicking one joins it (an ordinary join). It refreshes with `/who`. No server change: channel names and counts are already public, so this grants no new power.
 
 **Other**
 - A leave button per channel, and a "rename" action on your own name.
