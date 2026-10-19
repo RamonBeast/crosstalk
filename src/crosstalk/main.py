@@ -37,9 +37,11 @@ from .config import Config
 from .hub import Hub, SSEItem
 from .service import (
     HISTORY_LIMIT_DEFAULT,
+    NOTE_ID_RE,
     READ_LIMIT_DEFAULT,
     ChatError,
     Event,
+    NotesResult,
     Service,
     User,
     utcnow,
@@ -67,6 +69,7 @@ _USAGE = {
     "/inbox": "curl -s {base}/inbox " + _AUTH,
     "/who": "curl -s {base}/who " + _AUTH,
     "/history": 'curl -s "{base}/history?limit=50" ' + _AUTH,
+    "/notes": "curl -s {base}/notes " + _AUTH + " --data-binary @- <<'EOF' (note lines, then EOF)",
     "/events": 'curl -sN "{base}/events?token=<token>"',
 }
 
@@ -413,7 +416,8 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
                 await hub.publish(service.touch(user))
         params = await parse_params(request, config)
         channel, name, key = params.string("channel"), params.string("name"), params.string("key")
-        result = service.join(channel, name, user=user, key=key)
+        operator_key = params.string("operator_key")
+        result = service.join(channel, name, user=user, key=key, operator_key=operator_key)
         await hub.publish(result.emitted)
         headers = {"X-Chat-Token": result.token} if result.token else None
         at = clock(request)
@@ -561,6 +565,46 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
             request, lambda: render.rename_text(result, counts), lambda: render.rename_json(result, counts)
         )
 
+    @app.get("/notes")
+    async def notes(request: Request) -> Response:
+        """Your notes; operators: anyone's with ``user=``, or every user's with ``user=*`` (§6.3)."""
+        service = service_of(request)
+        user = await authenticate(request)
+        params = await parse_params(request, config)
+        of = params.string("user")
+        if of is not None and of.strip() == "*":
+            results = service.all_notes(user)
+            return reply(
+                request,
+                lambda: render.all_notes_text(results, user.id),
+                lambda: render.all_notes_json(results, config.notes_max),
+            )
+        result = service.notes(user, of)
+        return reply(request, lambda: render.notes_text(result, user.id), lambda: render.notes_json(result))
+
+    @app.post("/notes")
+    async def change_note(request: Request) -> Response:
+        """Add, replace or delete one of your notes; the reply lists them all (§6.3). Text as for /send."""
+        service, hub = service_of(request), hub_of(request)
+        user = await authenticate(request)
+        params = await parse_params(request, config, raw_text=True)
+        text, note_id = params.text(), params.string("id")
+        if note_id is None and text is not None and (bare := _bare_id_form(request, params.raw)):
+            note_id, text = bare, None  # ``curl -d id=n3``: a delete, not a note reading "id=n3" (DECISIONS)
+        result = service.change_note(user, text, note_id, params.string("user"))
+        hub.publish_notes(result)
+        return reply(request, lambda: render.notes_change_text(result), lambda: render.notes_json(result))
+
+    @app.post("/kick")
+    async def kick(request: Request) -> Response:
+        """Operators: time a stale user out now so they can rejoin (§4.11). Not in the manual."""
+        service, hub = service_of(request), hub_of(request)
+        user = await authenticate(request)
+        params = await parse_params(request, config)
+        result = service.kick(user, params.string("user"))
+        await hub.publish(result.emitted)
+        return reply(request, lambda: render.kick_text(result), lambda: render.kick_json(result))
+
     @app.get("/events")
     async def events(request: Request) -> Response:
         """SSE stream for the web UI; auth via ``?token=`` (§6.3)."""
@@ -609,6 +653,8 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
                     if viewed is None or viewed.seq <= last_seq:
                         continue  # not visible to this user, or already sent by the replay
                     yield render.sse_event_frame(viewed)
+                elif isinstance(item, NotesResult):
+                    yield render.sse_notes_frame(item)
                 else:
                     yield render.sse_presence_frame(item)
         finally:
@@ -622,6 +668,22 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
                 await hub.publish(touched)
 
     return app
+
+
+def _bare_id_form(request: Request, raw: bytes) -> str | None:
+    """The id of a form-labelled body that is exactly ``id=<note id>`` (``curl -d id=n3``), else None.
+    /notes reads bodies as raw text like /send, so without this check it would be saved as a note reading
+    "id=n3"."""
+    ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype != "application/x-www-form-urlencoded":
+        return None
+    try:
+        pairs = parse_qsl(raw.decode("utf-8"), keep_blank_values=True)
+    except UnicodeDecodeError:
+        return None
+    if len(pairs) == 1 and pairs[0][0] == "id" and NOTE_ID_RE.fullmatch(pairs[0][1].strip()):
+        return pairs[0][1]
+    return None
 
 
 async def watch_disconnect(request: Request, stop: asyncio.Event, hub: Hub) -> None:

@@ -17,11 +17,11 @@ from collections.abc import Callable, Iterable
 
 from . import db
 from .config import Config
-from .service import Event, PresenceChange, Service, User
+from .service import Event, NotesResult, PresenceChange, Service, User
 
 log = logging.getLogger(__name__)
 
-SSEItem = Event | PresenceChange | None
+SSEItem = Event | PresenceChange | NotesResult | None
 """Items put on an SSE subscriber queue. ``None`` means "close the stream" (server shutting down, or the
 subscriber was dropped because its queue was full)."""
 
@@ -142,6 +142,16 @@ class Hub:
                         _offer(user_id, queue, event, full)
         self._drop_full(full)
         await self.notify()
+
+    def publish_notes(self, result: NotesResult) -> None:
+        """After a notes change: put the owner's notes on the queues of the owner and of every operator
+        (§6.3 /events, §4.10); nobody else gets them."""
+        full: Full = []
+        for user_id, queues in self.subscribers.items():
+            if queues and (user_id == result.user.id or self.service.is_operator(user_id)):
+                for queue in queues:
+                    _offer(user_id, queue, result, full)
+        self._drop_full(full)
 
     async def notify(self) -> None:
         """Wake every long-poll waiter so it re-checks its own state (new event, disconnect, shutdown)."""

@@ -17,6 +17,7 @@ Conventions used throughout:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 import sqlite3
@@ -42,6 +43,12 @@ MENTION_RE = re.compile(r"(?<![A-Za-z0-9_@.])@([A-Za-z0-9][A-Za-z0-9_-]{0,23})")
 
 RESERVED_NAMES = frozenset({"all", "here", "everyone", "channel", "system", "chat", "you", "me"})
 """Names nobody may take, compared case-insensitively (§4.1)."""
+
+NOTE_ID_RE = re.compile(r"[nN]?([0-9]{1,18})")
+"""A note id as callers write it (§4.9): ``n12``, ``N12`` or ``12``; use with ``fullmatch``."""
+
+USER_REF_RE = re.compile(r"u([0-9]{1,18})")
+"""A user id as rendered (``u7``); ``user=`` parameters accept it or a name."""
 
 READ_LIMIT_DEFAULT = 100  # §6.3 /read
 HISTORY_LIMIT_DEFAULT = 50  # §6.3 /history
@@ -74,8 +81,9 @@ class ChatError(Exception):
 
     Status codes used by the service (see docs/DECISIONS.md for the full list):
     400 invalid input / ambiguous channel / private-message rules / empty text,
-    401 missing or unknown token, 403 wrong join key or not an active member of the named channel,
-    409 name in use, 413 message too long, 429 rate limited.
+    401 missing or unknown token, 403 wrong join or operator key, not an active member of the named
+    channel, or someone else's notes / kick without the operator flag, 404 unknown note or user,
+    409 name in use, 413 message too long or notes full, 429 rate limited.
     """
 
     def __init__(self, status: int, message: str, hint: str | None = None) -> None:
@@ -181,6 +189,34 @@ class ReadResult:
     more: int = 0
 
 
+@dataclass(frozen=True)
+class Note:
+    """One note (§4.9): ``id`` is the integer behind ``n<id>``; ``ts`` is the time of its last change."""
+
+    id: int
+    ts: datetime  # timezone-aware UTC
+    text: str
+
+
+NoteAction = Literal["saved", "replaced", "deleted"]
+
+
+@dataclass
+class NotesResult:
+    """A user's notes, oldest first (§4.9 GET/POST /notes, join, SSE ``notes`` frames).
+
+    ``chars`` is the total text length counted against ``max`` (``config.notes_max``). After a change
+    (``Service.change_note``) ``action`` and ``note_id`` say what happened; they are None otherwise.
+    """
+
+    user: User
+    notes: list[Note]
+    chars: int
+    max: int
+    action: NoteAction | None = None
+    note_id: int | None = None
+
+
 @dataclass
 class JoinResult:
     """Result of ``Service.join`` (§6.3 POST /join).
@@ -191,6 +227,7 @@ class JoinResult:
       rejoin after an explicit leave); False when ``messages`` is catch-up (unread events, cursors
       advanced, limit ``catchup_limit``), with ``more`` remaining.
     - ``note``: e.g. ``you are alice; use POST /name to rename`` when a token-holder passes another name.
+    - ``notes``: the user's notes (§4.9), shown in every join reply.
     - ``emitted``: the ``join`` event created, if any.
     """
 
@@ -203,6 +240,7 @@ class JoinResult:
     messages: list[Event]
     more: int = 0
     note: str | None = None
+    notes: NotesResult | None = None
     emitted: list[Event] = field(default_factory=list)
 
 
@@ -242,11 +280,13 @@ class WhoResult:
 
     ``channels``: all of the caller's active channels, sorted by name.
     ``members``: per channel (only the requested one when ``channel`` was given), its active members.
+    ``operator``: the caller is an operator (§4.10); only ever shown to the caller.
     """
 
     user: User
     channels: list[str]
     members: dict[str, list[Member]]
+    operator: bool = False
 
 
 @dataclass
@@ -271,6 +311,15 @@ class RenameResult:
 
     user: User
     old_name: str
+    emitted: list[Event] = field(default_factory=list)
+
+
+@dataclass
+class KickResult:
+    """Result of ``Service.kick`` (§4.11): the user timed out, their channels (sorted), the leave events."""
+
+    user: User
+    channels: list[str]
     emitted: list[Event] = field(default_factory=list)
 
 
@@ -384,6 +433,20 @@ def _no_channels(hint: str = "POST /join -d channel=<name> first") -> ChatError:
     return ChatError(400, "you are not in any channel", hint)
 
 
+def _parse_note_id(value: str) -> int:
+    """``n12`` / ``N12`` / ``12`` → 12 (§4.9); anything else is 400."""
+    match = NOTE_ID_RE.fullmatch(value.strip())
+    if match is None:
+        raise ChatError(400, f'invalid id "{value}"', "use a note id such as n3")
+    return int(match.group(1))
+
+
+def _no_note(note_id: int, notes: Sequence[Note]) -> ChatError:
+    """404 for an id the caller doesn't own: unknown and someone else's read the same."""
+    hint = "your notes are " + ", ".join(f"n{n.id}" for n in notes) if notes else "you have no notes"
+    return ChatError(404, f"no note n{note_id}", hint)
+
+
 # --- SQL fragments ---------------------------------------------------------------------------------
 # All take the viewer's id as the named parameter ``:uid``; ``e`` is ``events``, ``m`` ``memberships``.
 
@@ -473,8 +536,9 @@ class Service:
         *,
         user: User | None = None,
         key: str | None = None,
+        operator_key: str | None = None,
     ) -> JoinResult:
-        """Join a channel (§6.3 POST /join, §4.3, §4.8).
+        """Join a channel (§6.3 POST /join, §4.3, §4.8, §4.10).
 
         Without ``user`` (no token): ``name`` and ``channel`` are required; when ``config.join_key`` is
         set, ``key`` must equal it, else ChatError(403, "join key required", "add key=<key>"). Creates
@@ -491,20 +555,29 @@ class Service:
         (``history=True``). The caller's own just-emitted ``join`` event is not part of ``messages``.
         Already active: no event, ``messages`` is catch-up over all the caller's active channels
         (``history=False``, cursors advanced, limit ``config.catchup_limit``).
+
+        ``operator_key`` (any join, checked right after the join key): must equal
+        ``config.operator_key`` (unset counts as wrong), else ChatError(403, "wrong operator key"). The
+        user is then flagged as an operator, and the key also allows reclaiming an operator's name.
+        ``notes`` always holds the user's notes.
         """
         if user is None and self.config.join_key and key != self.config.join_key:
             raise ChatError(403, "join key required", "add key=<key>")
+        if operator_key is not None and not self._operator_key_ok(operator_key):
+            raise ChatError(403, "wrong operator key")
         channel = normalize_channel(channel)
         wanted = validate_name(name) if user is None else ""
         now = self._now()
         with self.conn:
             token = note = None
             if user is None:
-                user, token = self._admit(wanted, now)
+                user, token = self._admit(wanted, now, operator_key is not None)
             else:
                 user = self._user(user.id)
                 if name and name.strip().lower() != user.name.lower():
                     note = f"you are {user.name}; use POST /name to rename"
+            if operator_key is not None:
+                self.conn.execute("UPDATE users SET operator = 1 WHERE id = ?", (user.id,))
             self.conn.execute(
                 "INSERT OR IGNORE INTO channels (name, created_at, created_by) VALUES (?, ?, ?)",
                 (channel, db.format_ts(now), user.id),
@@ -531,6 +604,7 @@ class Service:
                 messages=messages,
                 more=more,
                 note=note,
+                notes=self._notes_of(user),
                 emitted=emitted,
             )
 
@@ -664,7 +738,10 @@ class Service:
         shown = channels if channel is None else [self._require_active(user.id, channel)]
         now = self._now()
         return WhoResult(
-            self._user(user.id), channels, {name: self._members(name, user.id, now) for name in shown}
+            self._user(user.id),
+            channels,
+            {name: self._members(name, user.id, now) for name in shown},
+            operator=self.is_operator(user.id),
         )
 
     def history(
@@ -726,6 +803,106 @@ class Service:
                 for channel in self._active_channels(user.id)
             ]
         return RenameResult(User(user.id, new), current.name, emitted)
+
+    # -- notes, operators, kick (§4.9-§4.11) -------------------------------------------------------
+
+    def is_operator(self, user_id: int) -> bool:
+        """True if the user holds the operator flag and operators are enabled (``config.operator_key``
+        set; unsetting it is the kill switch, §4.10). False for unknown users."""
+        if not self.config.operator_key:
+            return False
+        row = self.conn.execute("SELECT operator FROM users WHERE id = ?", (user_id,)).fetchone()
+        return row is not None and bool(row["operator"])
+
+    def notes(self, user: User, of: str | None = None) -> NotesResult:
+        """A user's notes (§6.3 GET /notes): the caller's own, or with ``of`` (a name or ``u7``) someone
+        else's. Anyone may name themselves; naming another user needs the operator flag (403
+        otherwise, decided before looking the name up), and an unknown user is 404."""
+        return self._notes_of(self._notes_target(user, of, verb="read"))
+
+    def all_notes(self, user: User) -> list[NotesResult]:
+        """Every user who has notes, sorted by name (``GET /notes?user=*``). Operators only (403)."""
+        if not self.is_operator(user.id):
+            raise ChatError(403, "you can only read your own notes", "drop user=")
+        rows = self.conn.execute(
+            "SELECT u.id, u.name FROM users u WHERE EXISTS (SELECT 1 FROM notes n WHERE n.user_id = u.id) "
+            "ORDER BY u.name_key"
+        ).fetchall()
+        return [self._notes_of(User(row["id"], row["name"])) for row in rows]
+
+    def change_note(
+        self, user: User, text: str | None, note_id: str | None = None, of: str | None = None
+    ) -> NotesResult:
+        """Add, replace or delete one of the caller's notes (§6.3 POST /notes).
+
+        - no ``note_id``: add ``text`` (400 ``empty note`` when empty or whitespace);
+        - ``note_id`` and text: replace that note's text (its id stays, its time updates);
+        - ``note_id`` and empty or missing text: delete it.
+
+        ``note_id`` accepts ``n12``, ``N12`` or ``12`` (400 otherwise); an unknown id or someone else's
+        note is 404, worded the same either way. A change that would push the total past
+        ``config.notes_max`` characters is 413. ``of`` naming anyone but the caller is 403, operators
+        included. Returns all the caller's notes with ``action`` and ``note_id`` set.
+        """
+        if of is not None and self._notes_target(user, of, verb="change").id != user.id:
+            raise ChatError(403, "you can only change your own notes", "drop user=")
+        empty = text is None or not text.strip()
+        nid = None if note_id is None else _parse_note_id(note_id)
+        if nid is None and empty:
+            raise ChatError(400, "empty note", "send some text (to delete a note, add id=<id>)")
+        now = db.format_ts(self._now())
+        with self.conn:
+            current = self._notes_of(user)
+            action: NoteAction
+            if nid is None:
+                assert text is not None
+                self._check_notes_size(current.chars + len(text))
+                cur = self.conn.execute(
+                    "INSERT INTO notes (user_id, text, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                    (user.id, text, now, now),
+                )
+                assert cur.lastrowid is not None
+                nid, action = cur.lastrowid, "saved"
+            else:
+                old = next((n for n in current.notes if n.id == nid), None)
+                if old is None:
+                    raise _no_note(nid, current.notes)
+                if empty:
+                    self.conn.execute("DELETE FROM notes WHERE id = ?", (nid,))
+                    action = "deleted"
+                else:
+                    assert text is not None
+                    self._check_notes_size(current.chars - len(old.text) + len(text))
+                    self.conn.execute(
+                        "UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, now, nid)
+                    )
+                    action = "replaced"
+            result = self._notes_of(user)
+        result.action, result.note_id = action, nid
+        return result
+
+    def kick(self, user: User, target: str | None) -> KickResult:
+        """Time ``target`` (a name or ``u7``) out now (§4.11), exactly like the presence sweeper does but
+        without its presence exemptions: every active membership becomes ``timeout`` with a ``leave``
+        event (detail ``timeout``). Operators only (403 ``not allowed``, decided first). Missing target
+        400, unknown 404, the caller themselves 400, a user active nowhere 400."""
+        if not self.is_operator(user.id):
+            raise ChatError(403, "not allowed")
+        if not target or not target.strip():
+            raise ChatError(400, "user required", "add user=<name>")
+        victim = self._find_user(target)
+        if victim.id == user.id:
+            raise ChatError(400, "that's you", "use POST /leave")
+        channels = self._active_channels(victim.id)
+        if not channels:
+            raise ChatError(400, f"{victim.name} is not in any channel", "nothing to do")
+        now = self._now()
+        with self.conn:
+            emitted = []
+            for channel in channels:
+                self._set_state(channel, victim.id, "timeout")
+                emitted.append(self._emit(channel, "leave", victim.id, victim.name, now, detail="timeout"))
+        return KickResult(victim, channels, emitted)
 
     # -- status / listings --------------------------------------------------------------------------
 
@@ -831,13 +1008,17 @@ class Service:
     def _name_in_use(name: str) -> ChatError:
         return ChatError(409, f'name "{name}" is in use', f'pick another, e.g. "{name[:22]}-2"')
 
-    def _admit(self, name: str, now: datetime) -> tuple[User, str]:
+    def _admit(self, name: str, now: datetime, operator_ok: bool = False) -> tuple[User, str]:
         """Token-less join identity (§4.8): create the user, or reclaim the name by rotating the token of
         its current owner when they are not present anywhere. Returns the user and the new plaintext
-        token. A reclaimed user keeps their stored display name."""
+        token. A reclaimed user keeps their stored display name. An operator's name needs
+        ``operator_ok`` (a valid operator key) to be reclaimed; without it the refusal is the plain
+        "in use" 409, so it reveals nothing (§4.8, §4.10)."""
         token = secrets.token_urlsafe(18)
         stamp = db.format_ts(now)
-        row = self.conn.execute("SELECT id, name FROM users WHERE name_key = ?", (name.lower(),)).fetchone()
+        row = self.conn.execute(
+            "SELECT id, name, operator FROM users WHERE name_key = ?", (name.lower(),)
+        ).fetchone()
         if row is None:
             cur = self.conn.execute(
                 "INSERT INTO users (name, name_key, token_hash, created_at, last_seen_at) "
@@ -849,10 +1030,56 @@ class Service:
         uid = row["id"]
         if self._active_channels(uid) or self.presence.is_waiting(uid) or self.presence.is_online(uid):
             raise self._name_in_use(name)
+        if row["operator"] and not operator_ok:
+            raise self._name_in_use(name)
         self.conn.execute(
             "UPDATE users SET token_hash = ?, last_seen_at = ? WHERE id = ?", (hash_token(token), stamp, uid)
         )
         return User(uid, row["name"]), token
+
+    def _operator_key_ok(self, key: str) -> bool:
+        expected = self.config.operator_key
+        return bool(expected) and hmac.compare_digest(key.encode(), expected.encode())
+
+    def _find_user(self, ref: str) -> User:
+        """A user by ``u7`` or by name (case-insensitive); 404 when there is none."""
+        ref = ref.strip()
+        match = USER_REF_RE.fullmatch(ref)
+        if match is not None:
+            query, arg = "SELECT id, name FROM users WHERE id = ?", int(match.group(1))
+        else:
+            query, arg = "SELECT id, name FROM users WHERE name_key = ?", ref.lower()
+        row = self.conn.execute(query, (arg,)).fetchone()
+        if row is None:
+            raise ChatError(404, f'no user "{ref}"', "check the name with GET /who")
+        return User(row["id"], row["name"])
+
+    def _notes_target(self, user: User, of: str | None, *, verb: str) -> User:
+        """Whose notes a ``user=`` parameter names: the caller when omitted or naming themselves; anyone
+        for an operator. Non-operators naming someone else get 403 before any lookup, so they can't
+        probe which names exist through it."""
+        me = self._user(user.id)
+        ref = (of or "").strip()
+        if not ref or ref.lower() in (me.name.lower(), f"u{me.id}"):
+            return me
+        if not self.is_operator(user.id):
+            raise ChatError(403, f"you can only {verb} your own notes", "drop user=")
+        return self._find_user(ref)
+
+    def _notes_of(self, user: User) -> NotesResult:
+        rows = self.conn.execute(
+            "SELECT id, text, updated_at FROM notes WHERE user_id = ? ORDER BY id", (user.id,)
+        ).fetchall()
+        notes = [Note(row["id"], db.parse_ts(row["updated_at"]), row["text"]) for row in rows]
+        return NotesResult(user, notes, sum(len(n.text) for n in notes), self.config.notes_max)
+
+    def _check_notes_size(self, total: int) -> None:
+        if total > self.config.notes_max:
+            raise ChatError(
+                413,
+                f"notes full ({total} > {self.config.notes_max} chars)",
+                "merge or shorten notes, or delete one with id=<id> and empty text",
+            )
 
     def _channels_in_state(self, user_id: int, state: str) -> list[str]:
         rows = self.conn.execute(

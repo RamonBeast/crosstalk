@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: users.operator and the notes table (PLAN.md §5 "Migration")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
   name_key      TEXT NOT NULL UNIQUE,          -- lower(name)
   token_hash    TEXT NOT NULL UNIQUE,          -- sha256 hex
   created_at    TEXT NOT NULL,                 -- ISO-8601 UTC, 'Z'
-  last_seen_at  TEXT NOT NULL
+  last_seen_at  TEXT NOT NULL,
+  operator      INTEGER NOT NULL DEFAULT 0     -- §4.10 (schema version 2)
 );
 
 CREATE TABLE IF NOT EXISTS channels (
@@ -64,6 +65,15 @@ CREATE TABLE IF NOT EXISTS event_targets (            -- mentioned / addressed u
   PRIMARY KEY (seq, user_id)
 );
 CREATE INDEX IF NOT EXISTS event_targets_user ON event_targets(user_id, seq);
+
+CREATE TABLE IF NOT EXISTS notes (                    -- §4.9 (schema version 2)
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,      -- rendered n<id>; never reused
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  text        TEXT    NOT NULL,
+  created_at  TEXT    NOT NULL,
+  updated_at  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id);
 """
 
 
@@ -110,8 +120,14 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    """Create all tables/indexes if missing (§5) and stamp ``PRAGMA user_version`` for migrations."""
+    """Create all tables/indexes if missing (§5), migrate older databases, and stamp ``PRAGMA user_version``.
+
+    Version 1 → 2: ``CREATE TABLE IF NOT EXISTS`` adds ``notes``; ``users.operator`` needs an ``ALTER TABLE``.
+    """
     conn.executescript(SCHEMA)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+    if "operator" not in columns:
+        conn.execute("ALTER TABLE users ADD COLUMN operator INTEGER NOT NULL DEFAULT 0")
     (version,) = conn.execute("PRAGMA user_version").fetchone()
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

@@ -65,7 +65,10 @@ def test_checkpoint_writes_wal_into_db_file(tmp_path):
     conn = db.connect(path)
     db.init_schema(conn)
     with conn:
-        conn.execute("INSERT INTO users VALUES (1, 'a', 'a', 'h', 't', 't')")
+        conn.execute(
+            "INSERT INTO users (id, name, name_key, token_hash, created_at, last_seen_at)"
+            " VALUES (1, 'a', 'a', 'h', 't', 't')"
+        )
         conn.execute("INSERT INTO channels VALUES ('c', 't', 1)")
         conn.execute(
             "INSERT INTO events (channel, ts, kind, user_id, user_name, text)"

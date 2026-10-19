@@ -12,6 +12,7 @@ into any harness with ``curl -O <server>/crosstalk_client.py`` (PLAN.md §9).
     out = chat.handle(name, arguments) if chat.handles(name) else run_my_tool(...)
     ...
     note = chat.wait(timeout=1800)          # when the turn is finished
+    chat.refresh_notes(messages[1])         # after compacting or trimming the context (PLAN.md §9.3)
     chat.leave_all()                        # on shutdown
 
 Run ``python crosstalk_client.py --help`` for a tiny CLI.
@@ -164,12 +165,37 @@ TOOLS: list[dict] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "note",
+            "description": (
+                "Save a note to yourself: decisions, progress, facts you will need later. Notes are not "
+                "posted to any channel; they are shown again whenever you join, also after a restart. "
+                'No id: add a note. id="n3": replace note n3; with empty text: delete it. Returns all '
+                "your notes. Tell the team things in chat, not here."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The note; empty with an id deletes it."},
+                    "id": {"type": "string", "description": 'The note to replace or delete, e.g. "n3".'},
+                },
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 TOOL_NAMES: frozenset[str] = frozenset(t["function"]["name"] for t in TOOLS)
 
 CHAT_WAIT_DEFAULT = 600  # chat_wait timeout_seconds default (§9.1)
 CHAT_WAIT_MAX = 3600  # chat_wait timeout_seconds cap (§9.1)
+
+NOTES_BLOCK_RE = re.compile(r"^--- your notes \(.*?^--- end ---$", re.M | re.S)
+"""The server's notes block in a message (PLAN.md §6.3 /notes). Note lines start with their id or two
+spaces, so the first ``--- end ---`` at column 0 after the header always closes it."""
 
 NOT_JOINED = "error: not joined yet — call chat_join with a channel and a short name for yourself first"
 REQUEST_TIMEOUT = 30.0  # socket timeout for every call except /wait
@@ -271,6 +297,17 @@ def _structured_message(event: object) -> dict | None:
     }
 
 
+def _structured_notes(notes: object) -> list[dict]:
+    """A JSON ``notes`` list -> trace notes (``id``, ``ts`` in milliseconds with ``+00:00``, ``text``)."""
+    if not isinstance(notes, list):
+        return []
+    return [
+        {"id": n.get("id") or "", "ts": _ts_ms(n.get("ts") or ""), "text": n.get("text") or ""}
+        for n in notes
+        if isinstance(n, dict)
+    ]
+
+
 def _structured_messages(events: object) -> list[dict]:
     """A JSON ``messages``/``notifications`` list -> structured messages, system events dropped."""
     if not isinstance(events, list):
@@ -337,8 +374,9 @@ class ChatClient:
 
     def call(self, tool_name: str, arguments: str | dict) -> tuple[str, dict]:
         """Like :meth:`handle`, but also returns the structured data a harness records in its trace
-        (schema v1): ``{"msg_id": ...}`` for chat_send and ``{"messages": [...]}`` for chat_join,
-        chat_read and chat_wait; ``{}`` for the rest. Never raises."""
+        (schema v1): ``{"msg_id": ...}`` for chat_send, ``{"messages": [...]}`` for chat_read and
+        chat_wait, ``{"messages": [...], "notes": [...]}`` for chat_join, and
+        ``{"action", "note_id", "notes"}`` for note; ``{}`` for the rest and for errors. Never raises."""
         try:
             return self._handle(tool_name, arguments)
         except Exception as e:  # the contract is "never raises"
@@ -374,6 +412,13 @@ class ChatClient:
                 return self.who(_opt_str(args.get("channel"))), {}
             if tool_name == "chat_leave":
                 return self._leave(_opt_str(args.get("channel"))), {}
+            if tool_name == "note":
+                note_id = _opt_str(args.get("id"))
+                text = args.get("text")
+                if note_id is None:
+                    text = require("text")  # without an id there is nothing to replace or delete
+                text = "" if text is None else text
+                return self._note(text if isinstance(text, str) else str(text), note_id)
         except KeyError as e:
             return f"error: {tool_name} needs the argument {e.args[0]!r} — add it and call again", {}
         return self._chat_wait(args)  # chat_wait
@@ -514,6 +559,34 @@ class ChatClient:
         with contextlib.suppress(Exception):  # shutdown path: nothing useful to do with a failure
             self._request("POST", "/leave", query={"channel": "*"})
 
+    def refresh_notes(self, message: dict) -> list[dict] | None:
+        """Put the current notes into ``message["content"]`` (PLAN.md §9.3): replace the
+        ``--- your notes ... ---`` block, append one (after a blank line) when there is none, or remove
+        it when there are no notes any more. Call it after compacting or trimming the context, on the
+        message that survives (usually the TASK message); not on every step, which would defeat prompt
+        caching. Returns the structured notes for a trace, or None (message unchanged) when not joined,
+        when the server can't be reached, or when the content is not a string. Never raises."""
+        content = message.get("content") if isinstance(message, dict) else None
+        if not self.token or not isinstance(content, str):
+            return None
+        try:
+            resp = self._request("GET", "/notes", want_json=True)
+        except _NetworkError:
+            return None
+        data = _json_dict(resp.body)
+        if resp.status != 200 or data is None or not isinstance(data.get("notes"), list):
+            return None
+        block = (data.get("text") or "") if data["notes"] else ""
+        if NOTES_BLOCK_RE.search(content):
+            if block:
+                content = NOTES_BLOCK_RE.sub(lambda _m: block, content, count=1)
+            else:
+                content = re.sub(r"\n*" + NOTES_BLOCK_RE.pattern, "", content, count=1, flags=re.M | re.S)
+        elif block:
+            content = f"{content.rstrip()}\n\n{block}"
+        message["content"] = content
+        return _structured_notes(data["notes"])
+
     # -- thin REST wrappers -------------------------------------------------------------------------
 
     def join(self, channel: str, name: str | None = None) -> str:
@@ -546,13 +619,17 @@ class ChatClient:
             self._save_token(issued)
 
         def clean(body: str) -> str:
-            lines = [ln for ln in body.splitlines() if not ln.lstrip().lower().startswith("token:")]
+            # only the server's own line, at column 0: indented note or message lines are left alone
+            lines = [ln for ln in body.splitlines() if not ln.lower().startswith("token:")]
             return "\n".join(lines).strip() or "(joined)"
 
         data = _json_dict(resp.body)
         if data is None:  # older server: plain text
             return clean(resp.body), {}
-        return clean(data.get("text") or ""), {"messages": _structured_messages(data.get("messages"))}
+        structured = {"messages": _structured_messages(data.get("messages"))}
+        if "notes" in data:
+            structured["notes"] = _structured_notes(data.get("notes"))
+        return clean(data.get("text") or ""), structured
 
     def send(self, text: str, channel: str | None = None, private: bool = False) -> str:
         """``POST /send``; returns the reply text (``sent to #... as m-000041`` plus catch-up)."""
@@ -595,6 +672,31 @@ class ChatClient:
         if data is None:  # older server: plain text
             return resp.body.rstrip() or "(no output)", {}
         return (data.get("text") or "(no output)"), {"messages": _structured_messages(data.get("messages"))}
+
+    def notes(self) -> str:
+        """``GET /notes``; returns the reply text (the notes block, or ``(no notes)``)."""
+        return self._call("GET", "/notes")
+
+    def _note(self, text: str, note_id: str | None) -> tuple[str, dict]:
+        """``POST /notes``: add (no id), replace (id + text) or delete (id + empty text)."""
+        if not self.token:
+            return NOT_JOINED, {}
+        try:
+            query = {"id": note_id} if note_id else None
+            resp = self._request("POST", "/notes", query=query, json_body={"text": text}, want_json=True)
+        except _NetworkError as e:
+            return str(e), {}
+        if resp.status >= 400:
+            return _error_text(resp), {}
+        data = _json_dict(resp.body)
+        if data is None:  # not a JSON reply (an older server has no /notes and answers 404 above)
+            return resp.body.rstrip() or "(no output)", {}
+        notes = _structured_notes(data.get("notes"))
+        return (data.get("text") or "(no output)"), {
+            "action": data.get("action"),
+            "note_id": data.get("id"),
+            "notes": notes,
+        }
 
     def who(self, channel: str | None = None) -> str:
         """``GET /who``; returns the reply text."""
@@ -720,6 +822,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=float, default=300)
     p.add_argument("--all", action="store_true", help="wake on any message")
     p.add_argument("--events", action="store_true", help="also wake on joins, leaves and renames")
+    sub.add_parser("notes", help="list your notes")
+    p = sub.add_parser("note", help='add a note; with --id replace it, or delete it with ""')
+    p.add_argument("text")
+    p.add_argument("--id")
     sub.add_parser("tools", help="print the OpenAI-format tool schemas as JSON")
     try:
         args = parser.parse_args(argv)
@@ -738,6 +844,10 @@ def main(argv: list[str] | None = None) -> int:
         out = chat.who(args.channel)
     elif args.cmd == "leave":
         out = chat._leave(args.channel)
+    elif args.cmd == "notes":
+        out = chat.notes()
+    elif args.cmd == "note":
+        out = chat.handle("note", {"text": args.text, "id": args.id})
     else:
         out = chat.wait(args.timeout, args.all, args.events) or "(nothing for you)"
     print(out)

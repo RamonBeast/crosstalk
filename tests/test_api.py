@@ -1083,7 +1083,7 @@ def test_tools_json_equals_client_tools(server):
     assert r.headers["content-type"].startswith("application/json")
     assert r.json() == client.TOOLS
     names = [t["function"]["name"] for t in r.json()]
-    assert names == ["chat_join", "chat_send", "chat_read", "chat_wait", "chat_who", "chat_leave"]
+    assert names == ["chat_join", "chat_send", "chat_read", "chat_wait", "chat_who", "chat_leave", "note"]
 
 
 def test_crosstalk_client_py_is_client_source_byte_for_byte(server):

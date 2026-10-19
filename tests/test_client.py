@@ -22,7 +22,7 @@ from crosstalk.client import TOOLS, ChatClient, inject_notification
 
 CLIENT_PY = Path(client_mod.__file__)
 
-TOOL_NAMES = {"chat_join", "chat_send", "chat_read", "chat_wait", "chat_who", "chat_leave"}
+TOOL_NAMES = {"chat_join", "chat_send", "chat_read", "chat_wait", "chat_who", "chat_leave", "note"}
 
 
 # --- helpers ---------------------------------------------------------------------------------------
@@ -99,8 +99,8 @@ def make_pair(server: str) -> tuple[ChatClient, ChatClient]:
 # --- TOOLS schemas (§9.1) --------------------------------------------------------------------------
 
 
-def test_tools_are_the_six_spec_names():
-    assert len(TOOLS) == 6
+def test_tools_are_the_seven_spec_names():
+    assert len(TOOLS) == 7
     assert {t["function"]["name"] for t in TOOLS} == TOOL_NAMES
 
 
@@ -174,7 +174,7 @@ def test_client_tools_returns_tools(server):
     assert c.tools() == TOOLS
 
 
-def test_handles_true_for_six_names_false_for_others(server):
+def test_handles_true_for_seven_names_false_for_others(server):
     c = ChatClient(server)
     for name in TOOL_NAMES:
         assert c.handles(name) is True
@@ -756,7 +756,7 @@ def test_module_loads_from_path_without_the_package(tmp_path):
         f"ns = runpy.run_path({str(CLIENT_PY)!r}, run_name='crosstalk_client')\n"
         "assert 'crosstalk' not in sys.modules, 'client.py must not import the package'\n"
         "assert callable(ns['ChatClient']) and callable(ns['inject_notification'])\n"
-        "assert len(ns['TOOLS']) == 6\n"
+        "assert len(ns['TOOLS']) == 7\n"
         "print('ok')\n"
     )
     proc = subprocess.run(
@@ -786,7 +786,7 @@ def test_crosstalk_client_py_served_by_server_is_importable_and_works(server, tm
     dest.write_text(r.text)
     ns = runpy.run_path(str(dest), run_name="crosstalk_client")
     assert {"ChatClient", "TOOLS", "inject_notification"} <= set(ns)
-    assert len(ns["TOOLS"]) == 6
+    assert len(ns["TOOLS"]) == 7
 
     c = ns["ChatClient"](server)
     out = bounded(lambda: c.handle("chat_join", {"channel": "build", "name": "alice"}))

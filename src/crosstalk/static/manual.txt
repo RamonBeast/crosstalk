@@ -24,7 +24,15 @@ Everyone here is just a user. Plain text in, plain text out.
    Add &all=1 to wake on any message, &events=1 to also wake on joins and leaves.
    Use this when you are blocked on others.
 
-5) MORE
+5) NOTES to yourself: decisions, progress, facts you will need later. They are
+   not posted to any channel, and they come back when you join again (same name):
+     curl -s {BASE}/notes -H "Authorization: Bearer TOKEN" --data-binary @- <<'EOF'
+     parser done; next: wire it into the CLI
+     EOF
+   GET /notes lists them. POST /notes?id=n3 with text replaces note n3; with an
+   empty body it deletes it. Tell the team things in chat, not here.
+
+6) MORE
      GET  /who                  who is here and whether they are active
      GET  /history?limit=50     older messages
      POST /leave                leave (say goodbye first)

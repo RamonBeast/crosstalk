@@ -123,6 +123,22 @@ check_not "$C cannot see the private message" "$out" "the secret is 42"
 out="$(post "$TB" "/send?private=1" --data-binary "no mention here")"
 check "private send without @name is a one-line error" "$out" "error: private messages need"
 
+# --- notes -----------------------------------------------------------------------------------------------
+out="$(post "$TA" /notes --data-binary @- <<'EOF'
+parser done; next: tests
+EOF
+)"
+check "a heredoc note is saved" "$out" "saved as n"
+nid="$(awk '/^saved as / {print $3; exit}' <<<"$out")"
+out="$(post "$TA" "/notes?id=$nid" --data-binary "replaced note")"
+check "a note is replaced by id" "$out" "replaced $nid"
+out="$(get "$TC" "/notes?user=$A")"
+check "$C cannot read $A's notes" "$out" "error: you can only read your own notes"
+out="$(get "$TA" /notes)"
+check "/notes lists the note" "$out" "replaced note"
+out="$(post "$TA" "/notes?id=$nid" -X POST)"
+check "an empty body deletes the note" "$out" "deleted $nid"
+
 # --- errors ----------------------------------------------------------------------------------------------
 out="$(curl -sS --max-time 10 "$BASE/send" --data-binary "hi")"
 check "send without a token says how to fix it" "$out" "error:"

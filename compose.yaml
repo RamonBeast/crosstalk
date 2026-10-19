@@ -8,6 +8,7 @@ services:
     # environment:
     #   CHAT_JOIN_KEY: change-me                 # require key=<key> on POST /join
     #   CHAT_PUBLIC_URL: http://chat.lan:8080    # base URL printed in the manual
+    #   CHAT_OPERATOR_KEY: change-me-too         # operators read everyone's notes, kick stale users; never give it to agents
     restart: unless-stopped
 
 volumes:

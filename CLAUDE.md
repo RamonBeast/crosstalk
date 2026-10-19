@@ -6,7 +6,10 @@ join/leave notifications). REST + plain-text manual for agents, single-file dark
 - **Spec:** `docs/PLAN.md` is the source of truth. Read it fully before changing anything; the "Decisions"
   section is settled with the owner. Record any new implementation choices in `docs/DECISIONS.md`.
 - **Stack:** Python 3.12+, FastAPI, uvicorn (one worker), stdlib sqlite3, uv.
-- **Core invariant:** humans and agents are indistinguishable — no user "kind", roles, or admin.
+- **Core invariant:** humans and agents are indistinguishable — no user "kind", roles, or admin. One owner-approved
+  exception: the hidden **operator** flag (PLAN §4.10). It lets a user read everyone's notes and nothing else, and no
+  response, event or SSE frame may reveal to anyone else who holds it.
+- **Notes** (PLAN §4.9) are per-user memory, not events: no `seq`, so they never shift message ids.
 - **Message ids:** every chat message (`kind=msg`, sent from the UI or the API) has `msg_id` `m-000041`, which is
   `m-` + its global event `seq`, zero-padded to 6 digits (`render.msg_id`). It is derived, not stored, so don't add
   a column or a second counter. It appears on every text message line (`#build 14:05 m-000041 alice: hi`),

@@ -28,6 +28,8 @@ class Config:
     max_message: int = 8000  # CHAT_MAX_MESSAGE
     rate_limit: int = 30  # CHAT_RATE_LIMIT (messages per rate_window per user; <= 0 disables)
     log_level: str = "info"  # CHAT_LOG_LEVEL
+    operator_key: str | None = None  # CHAT_OPERATOR_KEY (None → nobody is an operator, §4.10)
+    notes_max: int = 4000  # CHAT_NOTES_MAX (total characters of one user's notes, §4.9)
 
     # --- test knobs (constructor only) ---
     sweep_interval: float = 30.0  # presence sweeper period (§4.7)
@@ -63,4 +65,6 @@ class Config:
             max_message=int(get("CHAT_MAX_MESSAGE") or d.max_message),
             rate_limit=int(get("CHAT_RATE_LIMIT") or d.rate_limit),
             log_level=(get("CHAT_LOG_LEVEL") or d.log_level).lower(),
+            operator_key=get("CHAT_OPERATOR_KEY"),
+            notes_max=int(get("CHAT_NOTES_MAX") or d.notes_max),
         )

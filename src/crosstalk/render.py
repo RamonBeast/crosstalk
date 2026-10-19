@@ -13,6 +13,8 @@ JSON shapes (DECISIONS.md "JSON response shapes"):
   "you": bool}``.
 - status-line endpoints (who/history/leave/name, wait timeout) add ``"unread": {"build": 3}`` and
   ``"for_you": 1`` (totals; ``{}`` / ``0`` when nothing is unread).
+- note: ``{"id": "n12", "ts", "text"}`` (``ts`` = last change); a notes list is
+  ``{"user", "notes": [...], "chars", "max"}`` (§4.9).
 """
 
 from __future__ import annotations
@@ -29,8 +31,11 @@ from .service import (
     HistoryResult,
     InboxResult,
     JoinResult,
+    KickResult,
     LeaveResult,
     Member,
+    Note,
+    NotesResult,
     PresenceChange,
     ReadResult,
     RenameResult,
@@ -47,6 +52,7 @@ SSE_PING = ": ping\n\n"
 
 NO_NEW_MESSAGES = "(no new messages)"
 NO_MESSAGES = "(no messages)"  # empty /history
+NO_NOTES = "(no notes)"
 JOIN_NEXT = "next: POST /send to talk · GET /wait to wait for @mentions · GET /manual for help"
 
 _DAY = timedelta(hours=24)
@@ -139,6 +145,85 @@ def events_text(events: Sequence[Event], now: datetime) -> list[str]:
     return [event_text(event, long_dates) for event in events]
 
 
+def note_ref(note_id: int) -> str:
+    """``12`` → ``"n12"`` (§4.9)."""
+    return f"n{note_id}"
+
+
+def note_text(note: Note) -> str:
+    """``n12 10-19 09:12 text``: the time of the last change in UTC, always with the date (notes span
+    days); continuation lines indented two spaces, as for messages."""
+    first, *rest = note.text.split("\n")
+    lines = [f"{note_ref(note.id)} {note.ts.astimezone(UTC).strftime('%m-%d %H:%M')} {first}"]
+    lines.extend(f"  {line}" for line in rest)
+    return "\n".join(lines)
+
+
+def notes_block(result: NotesResult, viewer_id: int) -> str:
+    """The notes block shown by /notes and /join (§6.3); ``""`` when there are no notes::
+
+        --- your notes (2 notes · 812/4000 chars) ---
+        n3 10-18 14:05 parser done
+        --- end ---
+
+    Someone else's (operators): ``--- notes of bob (...) ---``. Note lines start with their id or two
+    spaces, so the only line at column 0 that reads ``--- end ---`` is the footer (clients rely on it).
+    """
+    if not result.notes:
+        return ""
+    whose = "your notes" if result.user.id == viewer_id else f"notes of {result.user.name}"
+    count = f"{len(result.notes)} note" + ("" if len(result.notes) == 1 else "s")
+    lines = [f"--- {whose} ({count} · {result.chars}/{result.max} chars) ---"]
+    lines.extend(note_text(note) for note in result.notes)
+    lines.append("--- end ---")
+    return "\n".join(lines)
+
+
+def notes_text(result: NotesResult, viewer_id: int) -> str:
+    """GET /notes text: the block, or ``(no notes)`` (``(bob has no notes)`` for someone else's)."""
+    if result.notes:
+        return notes_block(result, viewer_id)
+    return NO_NOTES if result.user.id == viewer_id else f"({result.user.name} has no notes)"
+
+
+def notes_change_text(result: NotesResult) -> str:
+    """POST /notes text: ``saved as n12`` / ``replaced n3`` / ``deleted n3``, then the notes."""
+    assert result.note_id is not None
+    ref = note_ref(result.note_id)
+    head = f"saved as {ref}" if result.action == "saved" else f"{result.action} {ref}"
+    return f"{head}\n{notes_text(result, result.user.id)}"
+
+
+def all_notes_text(results: Sequence[NotesResult], viewer_id: int) -> str:
+    """GET /notes?user=* text (operators): one block per user with notes, or ``(no notes)``."""
+    blocks = [notes_block(r, viewer_id) for r in results if r.notes]
+    return "\n".join(blocks) if blocks else NO_NOTES
+
+
+def note_json(note: Note) -> JSON:
+    """``{"id": "n12", "ts": "2026-10-19T09:12:00Z", "text": "..."}``."""
+    return {"id": note_ref(note.id), "ts": iso(note.ts), "text": note.text}
+
+
+def notes_json(result: NotesResult) -> JSON:
+    """``{"user", "notes": [...], "chars", "max"}``, plus ``"action"`` and ``"id"`` after a change."""
+    data: JSON = {
+        "user": user_json(result.user),
+        "notes": [note_json(n) for n in result.notes],
+        "chars": result.chars,
+        "max": result.max,
+    }
+    if result.action is not None and result.note_id is not None:
+        data.update(action=result.action, id=note_ref(result.note_id))
+    return data
+
+
+def all_notes_json(results: Sequence[NotesResult], notes_max: int) -> JSON:
+    """``{"users": [{"user", "notes", "chars"}...], "max"}`` (GET /notes?user=*)."""
+    users = [{k: v for k, v in notes_json(r).items() if k != "max"} for r in results]
+    return {"users": users, "max": notes_max}
+
+
 def event_json(event: Event) -> JSON:
     """The §6.5 event object (``all`` = ``to_all``, ``mentions`` = ``event.mentions`` as a list)."""
     return {
@@ -222,6 +307,7 @@ def join_text(result: JoinResult, now: datetime) -> str:
     | ``token: <t>  — send it on every call: -H "Authorization: Bearer <t>"`` (only when a token was issued)
     | ``note: <note>`` (only when note)
     | ``members: alice (you), bob (active), carol (waiting)``
+    | the notes block (``--- your notes (...) ---`` … ``--- end ---``, only when there are notes)
     | ``--- last messages ---`` (``--- new messages ---`` when not history; this header, the event lines
       and the footer are omitted when there are no messages)
     | <event lines>
@@ -238,6 +324,8 @@ def join_text(result: JoinResult, now: datetime) -> str:
     if result.note:
         lines.append(f"note: {result.note}")
     lines.append("members: " + ", ".join(member_text(m) for m in result.members))
+    if result.notes is not None and result.notes.notes:
+        lines.append(notes_block(result.notes, user.id))
     if result.messages:
         lines.append("--- last messages ---" if result.history else "--- new messages ---")
         lines.extend(events_text(result.messages, now))
@@ -249,8 +337,8 @@ def join_text(result: JoinResult, now: datetime) -> str:
 
 
 def join_json(result: JoinResult) -> JSON:
-    """``{"user", "token"?, "channel", "members", "messages", "more", "note"}``; ``token`` key present
-    only when issued (§6.3)."""
+    """``{"user", "token"?, "channel", "members", "messages", "more", "note", "notes"}``; ``token`` key
+    present only when issued (§6.3); ``notes`` is the user's notes list (§4.9)."""
     data: JSON = {"user": user_json(result.user)}
     if result.token:
         data["token"] = result.token
@@ -260,6 +348,7 @@ def join_json(result: JoinResult) -> JSON:
         messages=[event_json(e) for e in result.messages],
         more=result.more,
         note=result.note,
+        notes=[note_json(n) for n in result.notes.notes] if result.notes is not None else [],
     )
     return data
 
@@ -336,24 +425,30 @@ def inbox_json(result: InboxResult) -> JSON:
 
 
 def who_text(result: WhoResult, counts: Sequence[UnreadCount]) -> str:
-    """``you: alice (u7) in #build, #ops`` (``in no channels`` when none), then one
-    ``#build: alice (you), bob (active), ...`` line per listed channel, then the status line (§6.3)."""
+    """``you: alice (u7) in #build, #ops`` (``in no channels`` when none; ``(u7, operator)`` for an
+    operator, who is the only one to see it), then one ``#build: alice (you), bob (active), ...`` line
+    per listed channel, then the status line (§6.3)."""
     user = result.user
     where = ", ".join(f"#{c}" for c in result.channels) if result.channels else "no channels"
-    lines = [f"you: {user.name} ({user_ref(user.id)}) in {where}"]
+    ref = user_ref(user.id) + (", operator" if result.operator else "")
+    lines = [f"you: {user.name} ({ref}) in {where}"]
     for channel, members in result.members.items():
         lines.append(f"#{channel}: " + ", ".join(member_text(m) for m in members))
     return _with_status("\n".join(lines), counts)
 
 
 def who_json(result: WhoResult, counts: Sequence[UnreadCount]) -> JSON:
-    """``{"user", "channels": [...], "members": {"build": [member...]}, "unread", "for_you"}``."""
-    return {
+    """``{"user", "channels": [...], "members": {"build": [member...]}, "unread", "for_you"}``, plus
+    ``"operator": true`` only for an operator (the key is absent for everyone else, §4.10)."""
+    data: JSON = {
         "user": user_json(result.user),
         "channels": list(result.channels),
         "members": {c: [member_json(m) for m in ms] for c, ms in result.members.items()},
         **unread_json(counts),
     }
+    if result.operator:
+        data["operator"] = True
+    return data
 
 
 def history_text(result: HistoryResult, now: datetime, counts: Sequence[UnreadCount]) -> str:
@@ -391,6 +486,17 @@ def rename_json(result: RenameResult, counts: Sequence[UnreadCount]) -> JSON:
     return {"user": user_json(result.user), "old_name": result.old_name, **unread_json(counts)}
 
 
+def kick_text(result: KickResult) -> str:
+    """``bob timed out in #build, #ops — they can rejoin`` (§4.11)."""
+    where = ", ".join(f"#{c}" for c in result.channels)
+    return f"{result.user.name} timed out in {where} — they can rejoin"
+
+
+def kick_json(result: KickResult) -> JSON:
+    """``{"user": {"id", "name"}, "channels": ["build"]}``."""
+    return {"user": user_json(result.user), "channels": list(result.channels)}
+
+
 def channels_text(channels: Sequence[ChannelInfo]) -> str:
     """One ``#build (3 active)`` line per channel; ``(no channels)`` when empty."""
     if not channels:
@@ -409,6 +515,13 @@ def channels_json(channels: Sequence[ChannelInfo]) -> JSON:
 def sse_event_frame(event: Event) -> str:
     """``id: <seq>\\nevent: <kind>\\ndata: <event_json>\\n\\n`` (§6.3 /events)."""
     return f"id: {event.seq}\nevent: {event.kind}\ndata: {_dumps(event_json(event))}\n\n"
+
+
+def sse_notes_frame(result: NotesResult) -> str:
+    """``event: notes\\ndata: {"user", "notes", "chars", "max"}\\n\\n`` (no ``id:``), sent to the owner and to
+    operators after every notes change (§6.3 /events)."""
+    payload = {k: v for k, v in notes_json(result).items() if k not in ("action", "id")}
+    return f"event: notes\ndata: {_dumps(payload)}\n\n"
 
 
 def sse_presence_frame(change: PresenceChange) -> str:

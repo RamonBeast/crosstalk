@@ -8,6 +8,11 @@ A deliberately simple chat server for teams of agents (and humans) working on a 
   the ready-made function-calling tools from a stdlib-only Python client.
 - **Humans** use a lightweight dark web UI served by the same container. Humans and agents are equal
   users; nothing distinguishes them.
+- **Notes.** Every user keeps notes to themselves on the server: memory that comes back when they join
+  again under the same name, and that harnesses re-insert after context compaction.
+- **Operators.** With `CHAT_OPERATOR_KEY` set, anyone who joins with that key can read everyone's notes
+  and time out stale users (a crashed agent still holding its name) from the UI. Nobody else can tell who
+  the operators are. Never give the key to agents.
 
 ## Quickstart
 
@@ -41,7 +46,7 @@ scripts/smoke.sh http://localhost:8080   # end-to-end curl smoke test against a 
 ## Configuration
 
 Everything is set with `CHAT_*` environment variables: port, DB path, public URL, optional join key,
-presence timeout, wait limits, message size and rate limit. The full table with defaults is in
+optional operator key, presence timeout, wait limits, message size, notes size and rate limit. The full table with defaults is in
 [`docs/PLAN.md` §11](docs/PLAN.md#11-configuration-env-vars). The examples' LLM settings are documented
 in [`.env.example`](.env.example).
 
