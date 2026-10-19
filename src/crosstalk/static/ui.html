@@ -129,16 +129,16 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #members .ma .ic { width: 14px; height: 14px; }
 #members li:hover .ma, #members .ma:focus-visible, #members li.open .ma { opacity: 1; }
 #members li.open { background: var(--hover); }
-#side > footer { flex: none; border-top: 1px solid var(--border); padding: 12px 12px 12px 20px; display: grid; gap: 12px; }
-.me { display: flex; align-items: center; gap: 10px; }
-.me .who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.me .nm { font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me .nmrow { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
-#meBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: calc(100% + 6px); height: 20px; margin-left: -6px; padding: 0 4px 0 6px; border: 0; border-radius: var(--r-xs); color: var(--text); }
-#meBtn .nm { min-width: 0; }
-#meBtn .ic { width: 12px; height: 12px; color: var(--faint); }
-#meBtn:hover .ic, #meBtn[aria-expanded="true"] .ic { color: var(--text); }
+#side > footer { flex: none; border-top: 1px solid var(--border); padding: 8px 12px 8px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+/* you: one button (avatar, name, connection) that opens your menu */
+#meBtn { display: flex; align-items: center; gap: 10px; width: calc(100% + 8px); height: auto; margin-left: -8px; padding: 6px 8px; border: 0; border-radius: var(--r-md); text-align: left; }
 #meBtn[aria-expanded="true"] { background: var(--hover-2); }
+#meBtn .who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+#meBtn .nmrow { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+#meBtn .nm { min-width: 0; font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#meBtn .chev { flex: none; display: flex; color: var(--faint); transition: color .15s var(--ease); }
+#meBtn .chev .ic { width: 14px; height: 14px; }
+#meBtn:hover .chev, #meBtn[aria-expanded="true"] .chev { color: var(--text); }
 #opTag { flex: none; display: inline-flex; color: var(--muted); }
 #opTag .ic { width: 12px; height: 12px; }
 .tag.op { height: 16px; padding: 0 5px; font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: none; border: 1px solid var(--border-2); }
@@ -146,14 +146,10 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #pop .mh span:first-child { overflow: hidden; text-overflow: ellipsis; }
 #opForm { display: flex; gap: 8px; }
 #opForm input { flex: 1; min-width: 0; width: auto; height: 32px; padding: 0 10px; }
-.me .tools { display: flex; gap: 2px; }
 #conn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); line-height: 16px; color: var(--warn); }
 #conn::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 #conn.live { color: var(--faint); }
 #conn.live::before { background: var(--ok); }
-#sound[aria-pressed="true"] { color: var(--accent); }
-#sound .on, #sound[aria-pressed="true"] .off { display: none; }
-#sound[aria-pressed="true"] .on { display: block; }
 #renameForm { display: flex; gap: 8px; }
 #renameForm input { flex: 1; min-width: 0; width: auto; height: 32px; padding: 0 10px; }
 
@@ -163,6 +159,10 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #top h1 #title { overflow: hidden; text-overflow: ellipsis; }
 #top .hash { color: var(--faint); font-family: var(--mono); font-weight: 500; }
 #here { display: flex; align-items: center; gap: 10px; font-size: var(--fs-md); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#notesBtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-right: -8px; padding: 0 10px; border: 0; color: var(--muted); font-size: var(--fs-md); font-weight: 500; }
+#notesBtn:hover, #notesBtn[aria-pressed="true"] { color: var(--text); background: var(--hover-2); }
+#notesBtn .x { color: var(--faint); font-variant-numeric: tabular-nums; }
+#notesBtn .x:empty { display: none; }
 #menu { display: none; }
 #msgs { flex: 1; overflow-y: auto; padding: 0 0 16px; min-height: 0; overscroll-behavior: contain; }
 .empty { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 96px var(--gutter); color: var(--faint); }
@@ -221,7 +221,9 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 #text { display: block; resize: none; max-height: 200px; background: none; border: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 12px 16px 4px; line-height: 22px; outline: none; }
 #text:disabled { cursor: not-allowed; }
 #row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
-#priv { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-style: dashed; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; color: var(--faint); }
+#priv { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-style: dashed; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; color: var(--faint); animation: appear .15s var(--ease); }
+#priv .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes appear { from { opacity: 0; } }
 #priv:hover { color: var(--text); background: var(--hover-2); }
 #priv .ic { width: 14px; height: 14px; }
 #priv[aria-pressed="true"] { border-style: solid; border-color: color-mix(in srgb, var(--private) 35%, transparent); color: var(--private); background: var(--private-tag); }
@@ -252,6 +254,7 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
 #pop .mi:hover, #pop .mi:focus-visible { background: var(--hover-2); color: var(--text); outline: none; }
 #pop .mi .ic { width: 14px; height: 14px; color: var(--faint); }
 #pop .mi:hover .ic, #pop .mi:focus-visible .ic { color: var(--text); }
+#pop .msep { height: 1px; margin: 4px 0; background: var(--border); }
 #pop .mi .x { margin-left: auto; padding-left: 12px; font-size: var(--fs-sm); color: var(--faint); font-variant-numeric: tabular-nums; }
 #pop .confirm { display: grid; gap: 10px; padding: 4px 8px 8px; font-size: var(--fs-md); color: var(--text-2); }
 #pop .confirm p { margin: 0; }
@@ -311,7 +314,7 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
   #top { height: 56px; gap: 8px; }
   #keys { display: none; }
   #send { margin-left: auto; }
-  #priv .lbl { display: none; }
+  #priv .lbl, #notesBtn .lbl { display: none; }
   #comp { padding: 0 8px 8px; }
   #ac { left: 8px; max-width: calc(100% - 16px); }
   input, textarea, #text { font-size: 16px; }
@@ -320,7 +323,7 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
   .m .act { right: 8px; }
 }
 @media (hover: none) { .m .act { top: 4px; padding: 0; width: 28px; } .m .act .lbl { display: none; } .m .c { padding-right: 32px; } #chans .ib, #members .ma, .nt .acts { opacity: 1; } #noteForm .k, #noteForm kbd { display: none; } }
-@media (prefers-reduced-motion: reduce) { #side { transition: none; } #jump { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #side { transition: none; } #jump, #priv { animation: none; } }
 </style>
 </head>
 <body>
@@ -359,18 +362,14 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
       <form id="renameForm" hidden><input id="renameIn" maxlength="24" aria-label="New name" autocapitalize="off" spellcheck="false"><button type="submit">Save</button></form>
       <form id="opForm" hidden><input id="opIn" type="password" autocomplete="off" aria-label="Operator key" placeholder="Operator key"><button type="submit">Use key</button></form>
       <div class="err" id="meErr" role="alert"></div>
-      <div class="me">
+      <button type="button" id="meBtn" aria-haspopup="menu" aria-expanded="false" title="Notes, name, sound and sign out">
         <span id="meAv"></span>
-        <div class="who">
-          <span class="nmrow"><button type="button" id="meBtn" aria-haspopup="menu" aria-expanded="false" title="Your notes and name"><span class="nm" id="meName"></span><span data-icon="updown"></span></button><span id="opTag" role="img" aria-label="operator" title="Operator · only you can see this" data-icon="key" hidden></span></span>
-          <span id="conn" title="Live updates" role="status">Connecting…</span>
-        </div>
-        <div class="tools">
-          <button class="ib" id="renameBtn" title="Rename yourself" aria-label="Rename yourself" data-icon="edit"></button>
-          <button class="ib" id="sound" aria-pressed="false" title="Sound on mentions" aria-label="Sound on mentions"><span class="off" data-icon="mute"></span><span class="on" data-icon="sound"></span></button>
-          <button class="ib" id="signOut" title="Sign out" aria-label="Sign out" data-icon="out"></button>
-        </div>
-      </div>
+        <span class="who">
+          <span class="nmrow"><span class="nm" id="meName"></span><span id="opTag" role="img" aria-label="operator" title="Operator · only you can see this" data-icon="key" hidden></span></span>
+          <span id="conn" role="status">Connecting…</span>
+        </span>
+        <span class="chev" data-icon="updown"></span>
+      </button>
     </footer>
   </aside>
   <main id="main">
@@ -378,6 +377,7 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
       <button class="ib" id="menu" aria-label="Show channels and members" data-icon="menu"></button>
       <h1><span class="hash" id="titleHash">#</span><span id="title"></span></h1>
       <div id="here"><span id="cnt"></span></div>
+      <button id="notesBtn" type="button" aria-pressed="false" title="Your notes: things to find again, not posted to any channel"><span data-icon="note"></span><span class="lbl">Notes</span><span class="x" id="notesN"></span></button>
     </div>
     <div id="msgs" aria-live="polite"></div>
     <div id="comp">
@@ -386,12 +386,12 @@ button.danger:hover { background: color-mix(in srgb, var(--err) 24%, transparent
       <div id="box">
         <textarea id="text" rows="1" placeholder="Message" title="Enter sends, Shift+Enter adds a newline" aria-label="Message"></textarea>
         <div id="row">
-          <button id="priv" aria-pressed="false" aria-label="Private" title="Private: only the people you @mention see it"><span data-icon="lock"></span><span class="lbl">Private</span></button>
+          <button id="priv" aria-pressed="false" hidden><span data-icon="lock"></span><span class="lbl">Private</span></button>
           <span id="keys" aria-hidden="true"><kbd>@</kbd> mention<span class="sep">·</span><kbd>Enter</kbd> send<span class="sep">·</span><kbd>Shift</kbd><kbd>Enter</kbd> new line</span>
           <button class="primary" id="send">Send<span data-icon="send"></span></button>
         </div>
       </div>
-      <div id="hint"><span class="err" id="sendErr" role="alert"></span><span class="note" id="sendNote"></span><span class="info" id="sendInfo" role="status"></span></div>
+      <div id="hint"><span class="err" id="sendErr" role="alert"></span><span class="note" id="privNote" role="status"></span><span class="note" id="sendNote"></span><span class="info" id="sendInfo" role="status"></span></div>
     </div>
   </main>
   <aside id="notesPane" hidden aria-labelledby="notesTitle">
@@ -867,6 +867,7 @@ function renderMembers() {
     }
   });
   if (S.menu && S.menu.key.startsWith("m:")) menuPlace();
+  syncSend();   // a member joining or leaving can change who a private message can go to
 }
 function renderAll() {
   renderSide(); renderMembers(); renderMsgs(); updateTitle();
@@ -982,14 +983,13 @@ $("joinForm").addEventListener("submit", async (ev) => {
   } catch (e) { $("sideErr").textContent = e.message; }
 });
 // The footer shows one small form at a time above your name: rename, or the operator key.
-function footerForm(id, toggle) {
-  for (const f of ["renameForm", "opForm"]) $(f).hidden = f !== id || (toggle && !$(f).hidden);
+function footerForm(id) {
+  for (const f of ["renameForm", "opForm"]) $(f).hidden = f !== id;
   $("meErr").textContent = "";
   if (id === "renameForm" && !$(id).hidden) { $("renameIn").value = S.name; $("renameIn").select(); }
   if (id === "opForm" && !$(id).hidden) { $("opIn").value = ""; $("opIn").focus(); }
 }
-$("renameBtn").addEventListener("click", () => footerForm("renameForm", true));
-$("renameIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("renameForm").hidden = true; $("meErr").textContent = ""; $("renameBtn").focus(); } });
+$("renameIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("renameForm").hidden = true; $("meErr").textContent = ""; $("meBtn").focus(); } });
 $("renameForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("meErr").textContent = "";
@@ -1016,20 +1016,32 @@ $("opForm").addEventListener("submit", async (ev) => {
     await refreshWho();
   } catch (e) { $("meErr").textContent = e.message; $("opIn").select(); }
 });
+// Your menu holds everything about you (notes, name, sound, operator key, sign out), so the footer is one button.
 $("meBtn").addEventListener("click", () => menuOpen($("meBtn"), "me", () => {
   const n = noteCount(S.id);
   return [
     h("div", { class: "mh" }, h("span", null, S.name), S.operator ? h("span", { class: "tag op", title: "Only you can see this" }, "operator") : null),
     menuItem("note", "Notes", n ? String(n) : "", () => openNotes(S.id, S.name)),
     menuItem("edit", "Rename", "", () => { menuClose(); footerForm("renameForm"); }),
+    h("button", { class: "mi", type: "button", role: "menuitemcheckbox", "aria-checked": String(S.sound), "data-f": "sound", onclick: toggleSound },
+      icon(S.sound ? "sound" : "mute"), h("span", null, "Sound on mentions"), h("span", { class: "x" }, S.sound ? "On" : "Off")),
     S.operator ? null : menuItem("key", "Operator key…", "", () => { menuClose(); footerForm("opForm"); }),
+    h("div", { class: "msep", role: "separator" }),
+    menuItem("out", "Sign out", "", signOut),
   ];
 }));
-$("signOut").addEventListener("click", async () => {
+// Toggling sound keeps the menu open, so you see the new state.
+function toggleSound() {
+  S.sound = !S.sound; store.set("ac.sound", S.sound ? "1" : "0");
+  if (S.sound) beep();
+  menuRender('[data-f="sound"]');
+}
+async function signOut() {
+  menuClose();
   try { await api("/leave", { method: "POST", params: { channel: "*" } }); } catch (e) { /* already gone */ }
   store.set("ac.chan", null);
   signedOut("");
-});
+}
 $("menu").addEventListener("click", () => $("app").classList.toggle("open"));
 $("scrim").addEventListener("click", () => $("app").classList.remove("open"));
 
@@ -1066,10 +1078,11 @@ function menuPlace() {
     if (!a) { menuClose(); return; }   // e.g. the member left the channel
     m.anchor = a;
   }
-  const pop = $("pop"), r = m.anchor.getBoundingClientRect(), p = pop.getBoundingClientRect();
+  const pop = $("pop"), r = m.anchor.getBoundingClientRect();
   if (!r.width) { menuClose(); return; }   // anchor hidden (sidebar closed)
-  // member menus line up with the row's right edge, inside the sidebar; your name's menu with the name
-  const left = m.key === "me" ? r.left - 4 : r.right - p.width;
+  // member menus line up with the row's right edge, inside the sidebar; yours spans your footer row
+  pop.style.minWidth = m.key === "me" ? r.width + "px" : "";
+  const p = pop.getBoundingClientRect(), left = m.key === "me" ? r.left : r.right - p.width;
   pop.style.left = Math.max(8, Math.min(left, innerWidth - p.width - 8)) + "px";
   pop.style.top = (r.bottom + 4 + p.height > innerHeight - 8 ? Math.max(8, r.top - p.height - 4) : r.bottom + 4) + "px";
 }
@@ -1102,6 +1115,12 @@ window.addEventListener("resize", () => menuPlace());
 // S.notes maps user id → {user, notes, chars}: your own for everyone, every user's for operators.
 // GET /notes on start (user=* for operators), then SSE "notes" frames and POST replies keep it current.
 function noteCount(id) { const d = S.notes.get(id); return d ? d.notes.length : 0; }
+// The top bar's Notes button opens and closes your own notes and shows how many you have.
+function renderNotesBtn() {
+  $("notesN").textContent = noteCount(S.id) ? String(noteCount(S.id)) : "";
+  $("notesBtn").setAttribute("aria-pressed", String(!!S.drawer && S.drawer.id === S.id));
+}
+$("notesBtn").addEventListener("click", () => { if (S.drawer && S.drawer.id === S.id) closeNotes(); else openNotes(S.id, S.name); });
 async function loadNotes() {
   if (!S.token) return;
   try {
@@ -1120,6 +1139,7 @@ function setNotes(d) {
   S.notes.set(d.user.id, { user: d.user, notes: d.notes, chars: d.chars });
   if (d.max) S.notesMax = d.max;
   if (S.operator) renderMembers();
+  if (d.user.id === S.id) renderNotesBtn();
   if (S.drawer && S.drawer.id === d.user.id) { S.drawer.err = ""; renderNotes(); }
 }
 // Operator status comes only from your own /who and is shown only to you (PLAN §4.10).
@@ -1162,7 +1182,7 @@ function closeNotes() {
   const l = $("msgs"), stick = atBottom(), inside = $("notesPane").contains(document.activeElement);
   S.drawer = null;
   if (D.edit) { $("noteIn").value = ""; noteSize(); }   // an unsent new note stays as a draft; an edit doesn't
-  $("notesPane").hidden = true; $("app").classList.remove("notes");
+  $("notesPane").hidden = true; $("app").classList.remove("notes"); renderNotesBtn();
   if (stick) l.scrollTop = l.scrollHeight;
   // a member's button may have been re-rendered since: find it again by its menu key
   const from = D.from && !D.from.isConnected && D.from.dataset.menu ? document.querySelector('[data-menu="' + D.from.dataset.menu + '"]') : D.from;
@@ -1173,6 +1193,7 @@ function closeNotes() {
 }
 function renderNotes() {
   const D = S.drawer;
+  renderNotesBtn();
   if (!D) return;
   const mine = D.id === S.id, d = S.notes.get(D.id), notes = d ? d.notes : [];
   const name = mine ? S.name : memberName(D.id) || (d && d.user.name) || D.name;
@@ -1310,19 +1331,49 @@ async function kickMember(m, st, btn) {
 }
 
 // ---------- composer ----------
-function setPriv(on) { S.priv = on; $("priv").setAttribute("aria-pressed", String(on)); $("box").classList.toggle("priv", on); }
+// Private needs an @name of a channel member and no @all (PLAN §4.5), so the toggle shows only once the text
+// has one. Once on, it stays visible until you send, turn it off or clear the text. If the mentions go away
+// meanwhile, Send is blocked with a note: the message is never quietly sent to the whole channel instead.
+const MENTION_RE = /(?<![A-Za-z0-9_@.])@([A-Za-z0-9][A-Za-z0-9_-]{0,23})/g;
+function privTargets() {
+  const c = S.chans[S.cur], names = new Map((c ? c.members : []).filter((m) => !m.you).map((m) => [lc(m.name), m.name]));
+  const to = [];
+  let all = false;
+  for (const [, n] of $("text").value.matchAll(MENTION_RE)) {
+    if (lc(n) === "all") all = true;
+    else if (names.has(lc(n)) && !to.includes(names.get(lc(n)))) to.push(names.get(lc(n)));
+  }
+  return { to, all };
+}
+function syncPriv() {
+  const { to, all } = privTargets(), ok = to.length > 0 && !all, b = $("priv");
+  if (!$("text").value.trim()) S.priv = false;   // clearing the composer resets it, like sending does
+  b.hidden = !ok && !S.priv;
+  b.setAttribute("aria-pressed", String(S.priv));
+  $("box").classList.toggle("priv", S.priv);
+  const label = S.priv && ok ? "Private · to " + to.join(", ") : "Private";
+  b.querySelector(".lbl").textContent = label;
+  b.setAttribute("aria-label", label);
+  const who = ["you", ...to];
+  b.title = ok ? "Only " + who.slice(0, -1).join(", ") + " and " + who.at(-1) + " will see it" : "Turn Private off to send to the channel";
+  S.privBlock = !S.priv || ok ? "" : all ? "Private messages can't use @all. Remove it or turn Private off."
+    : "Private messages need an @name of a channel member. Add one or turn Private off.";
+  $("privNote").textContent = S.privBlock;
+}
+function setPriv(on) { S.priv = on; syncSend(); }
 $("priv").addEventListener("click", () => { setPriv(!S.priv); $("text").focus(); });
 function autosize() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; syncSend(); }
-// Send is enabled only when there is something to send.
-function syncSend() { $("send").disabled = !S.cur || S.sending || !$("text").value.trim(); }
+// Send is enabled only when there is something to send (and, for Private, someone to send it to).
+function syncSend() { syncPriv(); $("send").disabled = !S.cur || S.sending || !$("text").value.trim() || !!S.privBlock; }
 // "/kick bob" or "/kick @bob" kicks instead of sending, for operators only; for everyone else it is
 // ordinary text, so the composer never reveals the feature.
 const KICK_RE = /^\/kick\s+@?([A-Za-z0-9][A-Za-z0-9_-]{0,23})\s*$/;
 async function send() {
   const ta = $("text"), text = ta.value;
   if (!text.trim() || !S.cur || S.sending) return;
-  $("sendErr").textContent = ""; $("sendNote").textContent = ""; $("sendInfo").textContent = "";
   const kick = S.operator && KICK_RE.exec(text);
+  if (S.privBlock && !kick) return;
+  $("sendErr").textContent = ""; $("sendNote").textContent = ""; $("sendInfo").textContent = "";
   S.sending = true; syncSend();
   if (kick) {
     try {
@@ -1408,9 +1459,7 @@ $("text").addEventListener("keydown", (e) => {
 
 // ---------- boot ----------
 document.querySelectorAll("[data-icon]").forEach((e) => e.append(icon(e.dataset.icon)));
-function setSound(on) { S.sound = on; $("sound").setAttribute("aria-pressed", String(on)); }
-setSound(store.get("ac.sound") === "1");
-$("sound").addEventListener("click", () => { setSound(!S.sound); store.set("ac.sound", S.sound ? "1" : "0"); if (S.sound) beep(); });
+S.sound = store.get("ac.sound") === "1";
 async function boot() {
   $("jName").value = store.get("ac.name") || "";
   $("jChan").value = new URLSearchParams(location.search).get("channel") || store.get("ac.chan") || "";

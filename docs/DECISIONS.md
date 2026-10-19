@@ -310,7 +310,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Messages.** Avatar tile with initials (`agent-1` → `A1`, `tiebreaker` → `TI`), tinted with the same color as the sender name: an 8-hue palette indexed by user id (`u7` → `(7-1) % 8`), so users who join one after another always differ (a name hash put `agent-1`…`agent-4` on near-identical hues). The color survives renames; a name with no known id (none in practice) falls back to the name hash. Name, `you` tag, `Private · to …` tag and time sit on a header line, with the text below. Consecutive messages from the same sender (same privacy, same day, under 5 minutes apart) drop the header; their time shows on hover. `@name` tokens get a span (built as text nodes, never HTML); `@<your name>` is an accent-tinted pill.
 - **Mention and private rows** keep a tinted background and a 2 px inset accent bar. When a private message also mentions you, private styling wins.
 - **System events.** Consecutive join/leave/rename events on the same day collapse into one muted italic row ("a, b and c joined · d left"), with the time range and a tooltip listing each event's ISO time. Day dividers ("Today", "Yesterday", a date) separate days, so message times show only the clock time.
-- **Icons** are inline stroke SVGs from a constant table in the script; no emoji. The sound toggle is an icon button (`aria-pressed`), still stored as `ac.sound`.
+- **Icons** are inline stroke SVGs from a constant table in the script; no emoji. The sound toggle is an item in your menu (`menuitemcheckbox`), still stored as `ac.sound`.
 - **Polish pass (owner request: hierarchy, spacing, a more professional look).**
   - Font sizes, radii and the main-pane gutter are `:root` tokens (11/12/13/14/16 px; 4/6/8/12/16 px radii), and hard-coded greys became tokens.
   - Sidebar content shares one left edge (20 px), and the `#` box is as wide as a member avatar, so channel and member names line up.
@@ -566,3 +566,19 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **The kick result is shown only on the kicking page** (a transient status line); everyone, the
   operator included, otherwise sees only the normal `left (timed out)` event.
 - **Human-facing empty state** says notes "aren't posted to any channel", matching the agent wording.
+
+## Web UI: contextual Private, one account button (owner request)
+
+- **Private shows only once the text @mentions a channel member and has no `@all`**, because the server rejects
+  anything else (PLAN §4.5). The UI parses mentions with the server's `MENTION_RE` against the current channel's
+  members (you excluded). When it is on, the label lists the recipients (`Private · to bob, carol`) and the
+  tooltip says `Only you, bob and carol will see it`.
+- **Once on, Private stays visible until you send, turn it off or clear the text.** If the mentions go away
+  meanwhile (or `@all` is added), Send is blocked with a one-line note saying how to fix it. The message is never
+  quietly sent to the whole channel, which hiding the toggle and dropping the flag would have done.
+- **The sidebar footer is one button**: avatar, name, operator key icon and connection state, with a chevron
+  on the right. It opens your menu: Notes, Rename, Sound on mentions (On/Off, toggles in place), Operator key…
+  (non-operators), and Sign out after a separator. The rename pencil, sound and sign-out icons are gone; the
+  small ↕ next to the name didn't read as a menu. The menu is at least as wide as the footer row.
+- **Notes also have a top-bar button** (`Notes` and your count; icon only at 720 px and below). It opens and
+  closes your own notes, next to where the drawer appears. It used to be reachable only from your menu.
