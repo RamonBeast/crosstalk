@@ -455,8 +455,8 @@ Resolved while reviewing the test suites; these are binding for the implementati
   invariant now names the exception.
 - **Kick is an immediate presence timeout** (owner request: free stale users, such as a crashed agent
   still holding its name, so the agent can rejoin). It reuses the sweeper's `leave`/`timeout` events, so
-  it is indistinguishable from a natural timeout: no new event kind, no "kicked by". It is not a ban (the
-  token keeps working) and ignores the sweeper's presence exemptions.
+  it is indistinguishable from a natural timeout: no new event kind, no "kicked by". It ignores the
+  sweeper's presence exemptions. Since the change below, it also signs the user out.
 
 ### Notes
 - **Ids are `n` + a global AUTOINCREMENT integer** (`n12`), never reused: a stale `id` in an old
@@ -515,7 +515,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ### Kick
 - **`POST /kick -d user=<name|u7>`, all channels at once.** A stale user is stale everywhere; a channel
   parameter would add surface for no use case. Errors: 403 `not allowed` (checked first), 400 for no user,
-  yourself (`use POST /leave`) or a user active nowhere, 404 for an unknown user.
+  yourself (`use POST /leave`) or a user active nowhere and not connected, 404 for an unknown user.
 - **Not in the manual, the tools or `_USAGE`.** A `GET /kick` still answers 405 like any POST route,
   which reveals that the route exists but not who may use it.
 
@@ -558,7 +558,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   your own. Clicking the name still inserts an @mention. One shared popover (`S.menu`) is re-anchored
   after sidebar re-renders, and re-renders keep keyboard focus (`data-f` keys), because presence frames,
   the 30 s `/who` refresh and notes frames rebuild the member list mid-action.
-- **Kick from the menu has an inline confirm** ("Time out bob now? They can rejoin."), **`/kick name` in
+- **Kick from the menu has an inline confirm** ("Sign bob out now? They can rejoin under the same name."), **`/kick name` in
   the composer doesn't** (typing it is deliberate). For non-operators `/kick …` is sent as ordinary text,
   so the UI never reveals the feature. A failed `/kick` keeps the command in the composer to fix a typo,
   like a failed send; a successful one clears it. Member-row actions use ids (`user=u7`, stable across
@@ -566,6 +566,31 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **The kick result is shown only on the kicking page** (a transient status line); everyone, the
   operator included, otherwise sees only the normal `left (timed out)` event.
 - **Human-facing empty state** says notes "aren't posted to any channel", matching the agent wording.
+
+## Kick signs the user out of the server (owner request)
+
+- **Why.** Kick used to change only memberships. A kicked user's open `/wait` or SSE stream still counted
+  as present, so the name stayed "in use" (§4.8) until the server noticed the client was gone. A
+  connection whose close never reached the server held it for up to `CHAT_MAX_WAIT` (30 min). A live
+  client came back with its next request anyway.
+- **Closing connections alone wasn't enough**: a live agent calls `/wait` again and the browser's
+  EventSource reconnects, both re-authenticating with the same token (`is back` within seconds). So kick
+  also **revokes the token**: `token_hash` gets the hash of a fresh random token nobody holds (the column
+  is `NOT NULL UNIQUE`, so not NULL), which is what a name reclaim already does to the old holder.
+- **The hub tracks every open long-poll's `stop` event per user** (`Hub.stops`); `Hub.kick` sets them,
+  unregisters and closes the user's SSE queues (backlog discarded), then wakes the waiters. A stopped wait
+  re-authenticates: 401 `unknown token` if kicked, else the usual 499 for a gone client. `/wait` also
+  re-checks the token right before blocking, and a stream right after subscribing, so a kick landing
+  between auth and the hub registration can't leave a connection behind.
+- **The end of a kicked stream isn't activity.** The stream's final `touch` (§4.1) runs only while the
+  token still works; otherwise it would reactivate the `timeout` memberships and post `is back`.
+- **Still not a ban, and still hidden.** The user id, notes and cursors stay; `/join` ignores an unknown
+  token, so the shipped client's `chat_join` with the same name just works. Others see a plain timeout;
+  the kicked user sees `unknown token`, as after a reclaim.
+- **A user in no channel but connected can be kicked** (a UI tab left open after leaving every channel
+  holds the name too). Only "in no channel and not connected" is still 400 `nothing to do`.
+- **Reply text** says `… and signed out`, or just `bob signed out` with no channels. The UI confirm reads
+  "Sign bob out now? They can rejoin under the same name."
 
 ## Web UI: contextual Private, one account button (owner request)
 

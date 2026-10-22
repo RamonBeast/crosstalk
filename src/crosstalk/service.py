@@ -316,7 +316,8 @@ class RenameResult:
 
 @dataclass
 class KickResult:
-    """Result of ``Service.kick`` (§4.11): the user timed out, their channels (sorted), the leave events."""
+    """Result of ``Service.kick`` (§4.11): the user signed out, the channels they timed out of (sorted,
+    possibly empty), the leave events."""
 
     user: User
     channels: list[str]
@@ -882,10 +883,12 @@ class Service:
         return result
 
     def kick(self, user: User, target: str | None) -> KickResult:
-        """Time ``target`` (a name or ``u7``) out now (§4.11), exactly like the presence sweeper does but
-        without its presence exemptions: every active membership becomes ``timeout`` with a ``leave``
-        event (detail ``timeout``). Operators only (403 ``not allowed``, decided first). Missing target
-        400, unknown 404, the caller themselves 400, a user active nowhere 400."""
+        """Sign ``target`` (a name or ``u7``) out now (§4.11): revoke their token, and time them out like
+        the presence sweeper does but without its presence exemptions: every active membership becomes
+        ``timeout`` with a ``leave`` event (detail ``timeout``). The HTTP layer then ends their open
+        /wait and SSE connections (``Hub.kick``), so the name is free at once. Operators only (403
+        ``not allowed``, decided first). Missing target 400, unknown 404, the caller themselves 400, a
+        user active nowhere and not connected 400."""
         if not self.is_operator(user.id):
             raise ChatError(403, "not allowed")
         if not target or not target.strip():
@@ -894,10 +897,14 @@ class Service:
         if victim.id == user.id:
             raise ChatError(400, "that's you", "use POST /leave")
         channels = self._active_channels(victim.id)
-        if not channels:
+        connected = self.presence.is_waiting(victim.id) or self.presence.is_online(victim.id)
+        if not channels and not connected:
             raise ChatError(400, f"{victim.name} is not in any channel", "nothing to do")
         now = self._now()
         with self.conn:
+            # a fresh hash nobody holds the token for: the old token stops working, the user id stays
+            revoked = hash_token(secrets.token_urlsafe(18))
+            self.conn.execute("UPDATE users SET token_hash = ? WHERE id = ?", (revoked, victim.id))
             emitted = []
             for channel in channels:
                 self._set_state(channel, victim.id, "timeout")

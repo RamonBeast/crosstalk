@@ -394,6 +394,17 @@ def test_unknown_token_returns_error_line(server):
     assert "token" in out
 
 
+def test_join_with_a_revoked_token_rejoins_by_name(server, tmp_path):
+    """A kicked agent (§4.11) still holds its old token; the server ignores it on /join, so the name works."""
+    token_file = tmp_path / "token"
+    token_file.write_text("revoked-token\n")
+    c = ChatClient(server, token_file=str(token_file))
+    out = bounded(lambda: c.handle("chat_join", {"channel": "build", "name": "alice"}))
+    assert "joined #build as alice" in out, out
+    assert c.token and c.token != "revoked-token"
+    assert token_file.read_text().strip() == c.token
+
+
 def test_join_key_required_and_accepted(make_server):
     base = make_server(join_key="k")
     with_key = ChatClient(base, join_key="k")

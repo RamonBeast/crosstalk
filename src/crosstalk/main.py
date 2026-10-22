@@ -462,6 +462,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         channel, all_, events_ = params.string("channel"), params.flag("all"), params.flag("events")
         timeout = min(max(params.number("timeout", config.default_wait), 0.0), config.max_wait)
 
+        service.authenticate(bearer_token(request))  # kicked while the params were read (§4.11): 401
         if not service.pending(user, channel, all_, events_):
             stop = asyncio.Event()
             watcher = asyncio.create_task(watch_disconnect(request, stop, hub))
@@ -474,6 +475,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
             # hub.wait has just dropped the "waiting" counter; touch before anything can await, so the
             # sweeper never sees this user as neither waiting nor recently active.
             if stop.is_set():
+                service.authenticate(bearer_token(request))  # kicked (§4.11): the token is gone, so 401
                 return Response(status_code=499)  # the client is gone: read nothing, register nothing
             touched = service.touch(user)
             await hub.publish(touched)
@@ -603,6 +605,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         params = await parse_params(request, config)
         result = service.kick(user, params.string("user"))
         await hub.publish(result.emitted)
+        await hub.kick(result.user.id)
         return reply(request, lambda: render.kick_text(result), lambda: render.kick_json(result))
 
     @app.get("/events")
@@ -630,6 +633,8 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         queue = hub.subscribe(user)
         last_seq = 0  # highest seq replayed; live duplicates of replayed events are dropped
         try:
+            if not signed_in(service, request):
+                return  # kicked between auth and subscribing (§4.11): Hub.kick couldn't close this one
             if since is not None:
                 cursor = since
                 while page := service.events_since(user, cursor, limit=REPLAY_PAGE):
@@ -660,9 +665,11 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         finally:
             # Like the end of a /wait, the end of a stream counts as activity (§4.1), so a reconnecting
             # browser isn't timed out in the gap. Touch before unsubscribing: no sweep in between.
+            # A kicked user's stream ends without activity, or the touch would bring them back (§4.11).
             touched: list[Event] = []
             with suppress(ChatError, sqlite3.Error):  # e.g. the DB already closed at shutdown
-                touched = service.touch(user)
+                if signed_in(service, request):
+                    touched = service.touch(user)
             hub.unsubscribe(user, queue)
             with suppress(Exception):
                 await hub.publish(touched)
@@ -684,6 +691,15 @@ def _bare_id_form(request: Request, raw: bytes) -> str | None:
     if len(pairs) == 1 and pairs[0][0] == "id" and NOTE_ID_RE.fullmatch(pairs[0][1].strip()):
         return pairs[0][1]
     return None
+
+
+def signed_in(service: Service, request: Request) -> bool:
+    """Does the request's token still work? A kick (§4.11) revokes it under an open /wait or stream."""
+    try:
+        service.authenticate(bearer_token(request))
+    except ChatError:
+        return False
+    return True
 
 
 async def watch_disconnect(request: Request, stop: asyncio.Event, hub: Hub) -> None:

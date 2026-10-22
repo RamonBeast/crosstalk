@@ -1380,13 +1380,17 @@ $("notesPane").addEventListener("keydown", (e) => { if (e.key === "Escape" && !e
 if (/Mac|iPhone|iPad/.test(navigator.platform || "")) $("noteKey").textContent = "⌘";
 
 // ---------- kick (operators) ----------
-// Times the user out now, exactly as the presence sweeper would: everyone (you included) sees
-// "bob left (timed out)", and only this page shows a transient status. Not a ban: they can come back.
+// Signs the user out now: their token is revoked and their open connections close, and everyone (you
+// included) sees "bob left (timed out)", like a presence timeout. Only this page shows a transient status.
+// Not a ban: they can join again under the same name.
 async function kickUser(user) {
   try { return await api("/kick", { method: "POST", params: { user } }); }
   catch (e) { if (e.status === 403) refreshWho(); throw e; }
 }
-function kickedText(d) { return d.user.name + " timed out in " + d.channels.map((c) => "#" + c).join(", ") + ". They can rejoin."; }
+function kickedText(d) {
+  const where = d.channels.map((c) => "#" + c).join(", ");
+  return d.user.name + (where ? " timed out in " + where + " and signed out" : " signed out") + ". They can rejoin.";
+}
 function flash(el, text) {
   el.textContent = text;
   clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = ""; }, 8000);
@@ -1398,10 +1402,10 @@ function memberMenu(m, btn) {
       const n = noteCount(m.id);
       return [head,
         menuItem("note", "Notes", n ? String(n) : "", () => openNotes(m.id, m.name)),
-        menuItem("clock", "Kick", "time out now", () => { st.confirm = true; st.err = ""; menuRender(".danger"); })];
+        menuItem("clock", "Kick", "sign out now", () => { st.confirm = true; st.err = ""; menuRender(".danger"); })];
     }
     return [head, h("div", { class: "confirm" },
-      h("p", null, "Time out ", h("b", null, m.name), " now? They can rejoin."),
+      h("p", null, "Sign ", h("b", null, m.name), " out now? They can rejoin under the same name."),
       h("div", { class: "err", role: "alert" }, st.err),
       h("div", { class: "btns" },
         h("button", { type: "button", onclick: () => { st.confirm = false; menuRender(); } }, "Cancel"),

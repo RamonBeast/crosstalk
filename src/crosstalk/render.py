@@ -487,9 +487,11 @@ def rename_json(result: RenameResult, counts: Sequence[UnreadCount]) -> JSON:
 
 
 def kick_text(result: KickResult) -> str:
-    """``bob timed out in #build, #ops — they can rejoin`` (§4.11)."""
+    """``bob timed out in #build, #ops and signed out — they can rejoin`` (§4.11); ``bob signed out — …``
+    when they were connected but in no channel."""
     where = ", ".join(f"#{c}" for c in result.channels)
-    return f"{result.user.name} timed out in {where} — they can rejoin"
+    done = f"timed out in {where} and signed out" if where else "signed out"
+    return f"{result.user.name} {done} — they can rejoin"
 
 
 def kick_json(result: KickResult) -> JSON:

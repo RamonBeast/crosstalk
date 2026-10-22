@@ -79,6 +79,7 @@ class Hub:
         self.waiting: Counter[int] = service.presence.waiting
         self.sse: Counter[int] = service.presence.sse
         self.subscribers: dict[int, set[asyncio.Queue[SSEItem]]] = {}
+        self.stops: dict[int, set[asyncio.Event]] = {}  # each open long-poll's ``stop``, for ``kick``
         self.rate = RateLimiter(config.rate_limit, config.rate_window)
         self.closing = False
         self._sweeper: asyncio.Task[None] | None = None
@@ -176,12 +177,16 @@ class Hub:
         ``finally`` so a cancelled/disconnected request registers nothing); presence changes are
         broadcast on the 0↔1 transitions. Does not touch ``last_seen_at`` (the HTTP layer does).
 
-        ``stop`` (optional): when set (the HTTP layer sets it when the client disconnects, then calls
-        ``notify``), the wait ends at its next wake-up and returns False unless something is pending.
-        The caller must check ``stop`` itself before reading.
+        ``stop`` (optional): when set (the HTTP layer sets it when the client disconnects, ``kick`` when
+        the user is kicked, then ``notify``), the wait ends at its next wake-up and returns False unless
+        something is pending. The caller must check ``stop`` itself before reading.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + max(0.0, timeout)
+        if stop is None:
+            stop = asyncio.Event()
+        stops = self.stops.setdefault(user.id, set())
+        stops.add(stop)
         self.waiting[user.id] += 1
         if self.waiting[user.id] == 1:
             self.broadcast_presence(user.id)
@@ -190,7 +195,7 @@ class Hub:
                 while True:
                     if self.service.pending(user, channel, all, events):
                         return True
-                    if self.closing or (stop is not None and stop.is_set()):
+                    if self.closing or stop.is_set():
                         return False
                     remaining = deadline - loop.time()
                     if remaining <= 0:
@@ -202,10 +207,27 @@ class Hub:
         finally:
             # No await between here and the caller's next statement, so the HTTP layer can touch the
             # user before the sweeper could see them as neither waiting nor recently active.
+            stops.discard(stop)
+            if not stops and self.stops.get(user.id) is stops:
+                del self.stops[user.id]
             self.waiting[user.id] -= 1
             if self.waiting[user.id] <= 0:
                 del self.waiting[user.id]
                 self.broadcast_presence(user.id)
+
+    async def kick(self, user_id: int) -> None:
+        """End every open /wait and SSE stream of a user who was just kicked (§4.11). Their token is
+        already revoked, so the HTTP layer answers those waits with 401 and doesn't count the end of a
+        stream as activity; with no connection left, their name can be reclaimed at once."""
+        for stop in self.stops.get(user_id, ()):
+            stop.set()
+        full: Full = []
+        for queue in list(self.subscribers.get(user_id, ())):
+            if self._remove(user_id, queue):
+                self._broadcast_presence(user_id, full)
+            _close(queue, discard=True)
+        self._drop_full(full)
+        await self.notify()
 
     # -- SSE ----------------------------------------------------------------------------------------
 

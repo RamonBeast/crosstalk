@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -246,16 +247,18 @@ def test_kick_looks_exactly_like_a_presence_timeout(make_service, clock):
     assert all(e.kind == "leave" and e.detail == "timeout" for e in kicked)
 
 
-def test_kicked_user_comes_back_with_their_next_request(svc):
-    alice, bob = team(svc, "alice", "bob")
+def test_kick_revokes_the_token_but_is_no_ban(svc):
+    alice = svc.join("build", "alice")
+    bob = svc.join("build", "bob")
     op = svc.join("build", "op", operator_key=OPK).user
     result = svc.kick(op, "bob")
-    assert result.channels == ["build"] and result.user == bob
-    assert not svc.is_active("build", bob.id)
-    back = svc.touch(bob)  # the token still works: no ban
-    assert [(e.kind, e.detail) for e in back] == [("join", "back")]
-    assert svc.is_active("build", bob.id)
-    assert alice  # unaffected
+    assert result.channels == ["build"] and result.user == bob.user
+    assert not svc.is_active("build", bob.user.id)
+    e = err(svc.authenticate, bob.token)
+    assert (e.status, e.message) == (401, "unknown token")  # what a reclaimed name's old token gets
+    again = svc.join("build", "bob")  # rejoining by name works at once
+    assert again.user.id == bob.user.id and again.token != bob.token
+    assert svc.authenticate(alice.token) == alice.user  # nobody else is affected
 
 
 def test_kicked_crashed_agent_can_reclaim_its_name_at_once(svc):
@@ -287,6 +290,10 @@ def test_kick_errors(svc):
     svc.leave(alice, "*")
     e = err(svc.kick, op, "alice")
     assert (e.status, e.message) == (400, "alice is not in any channel")
+    svc.presence.sse[alice.id] += 1  # in no channel, but a UI tab still holds the name
+    result = svc.kick(op, "alice")
+    assert (result.channels, result.emitted) == ([], [])
+    assert render.kick_text(result) == "alice signed out — they can rejoin"
 
 
 # --- migration -------------------------------------------------------------------------------------
@@ -397,11 +404,36 @@ def test_operator_over_http_reads_all_and_kicks(live):
     r = httpx.get(f"{live}/notes", params={"user": "bob"}, headers=_bearer(to))
     assert r.text == "(bob has no notes)\n"
     r = httpx.post(f"{live}/kick", data={"user": "bob"}, headers=_bearer(to))
-    assert r.text == "bob timed out in #build — they can rejoin\n"
+    assert r.text == "bob timed out in #build and signed out — they can rejoin\n"
     r = httpx.get(f"{live}/read", headers=_bearer(ta))
     assert r.text.rstrip("\n").endswith("* bob left (timed out)")
     r = httpx.post(f"{live}/kick", params={"format": "json"}, data={"user": "u1"}, headers=_bearer(to))
     assert r.json() == {"user": {"id": "u1", "name": "ada"}, "channels": ["build"], "text": r.json()["text"]}
+
+
+def test_kick_ends_open_waits_and_streams_and_frees_the_name(live, stream):
+    ta, tb = signup(live, "ada"), signup(live, "bob")
+    to = signup(live, "op", operator_key=OPK)
+    feed = stream(live, tb)
+    with ThreadPoolExecutor(1) as pool:
+        wait = {"params": {"timeout": 30}, "headers": _bearer(tb), "timeout": 10}
+        waiting = pool.submit(httpx.get, f"{live}/wait", **wait)
+        deadline = time.monotonic() + 5
+        while "bob (waiting)" not in httpx.get(f"{live}/who", headers=_bearer(ta)).text:
+            assert time.monotonic() < deadline, "bob never started waiting"
+            time.sleep(0.02)
+        assert httpx.post(f"{live}/join", data={"name": "bob", "channel": "build"}).status_code == 409
+        r = httpx.post(f"{live}/kick", data={"user": "bob"}, headers=_bearer(to))
+        assert r.status_code == 200, r.text
+        r = waiting.result()
+    assert (r.status_code, r.text.split(" — ")[0]) == (401, "error: unknown token")
+    assert feed.ended.wait(5)
+    again = httpx.post(f"{live}/join", data={"name": "bob", "channel": "build"})
+    assert again.status_code == 200, again.text  # the name is free at once, same user
+    who = httpx.get(f"{live}/who", params={"format": "json"}, headers=_bearer(again.headers["x-chat-token"]))
+    assert who.json()["user"]["id"] == "u2"
+    text = httpx.get(f"{live}/read", params={"all": 1}, headers=_bearer(ta)).text
+    assert text.count("* bob left (timed out)") == 1 and "is back" not in text
 
 
 def test_join_text_shows_notes_after_members(live):
