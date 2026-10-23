@@ -449,11 +449,12 @@ def _no_note(note_id: int, notes: Sequence[Note]) -> ChatError:
 
 
 # --- SQL fragments ---------------------------------------------------------------------------------
-# All take the viewer's id as the named parameter ``:uid``; ``e`` is ``events``, ``m`` ``memberships``.
+# All take the viewer's id as the named parameter ``:uid`` (and ``_VISIBLE`` their operator flag as ``:op``,
+# see ``Service._viewer``); ``e`` is ``events``, ``m`` ``memberships``.
 
 _EVENT_COLS = "e.seq, e.channel, e.ts, e.kind, e.user_id, e.user_name, e.text, e.detail, e.to_all, e.private"
 _TARGETED = "EXISTS (SELECT 1 FROM event_targets t WHERE t.seq = e.seq AND t.user_id = :uid)"
-_VISIBLE = f"(e.private = 0 OR e.user_id = :uid OR {_TARGETED})"  # can_see (§4.5)
+_VISIBLE = f"(e.private = 0 OR :op OR e.user_id = :uid OR {_TARGETED})"  # can_see (§4.5), operators (§4.10)
 _UNREAD = f"(e.user_id != :uid AND {_VISIBLE})"  # visible and not own
 _NOTIFICATION = f"(e.user_id != :uid AND (e.kind != 'msg' OR e.to_all = 1 OR {_TARGETED}))"  # §4.6
 
@@ -698,7 +699,7 @@ class Service:
         for cursor, condition in checks:
             source, params = _after_cursor(cursor, channels)
             row = self.conn.execute(
-                f"SELECT 1 {source} AND {condition} LIMIT 1", {**params, "uid": user.id}
+                f"SELECT 1 {source} AND {condition} LIMIT 1", {**params, **self._viewer(user.id)}
             ).fetchone()
             if row is not None:
                 return True
@@ -716,7 +717,7 @@ class Service:
             source, params = _after_cursor("notify_seq", channels)
             rows = self.conn.execute(
                 f"SELECT {_EVENT_COLS} {source} AND {_NOTIFICATION} AND {_VISIBLE} ORDER BY e.seq LIMIT :lim",
-                {**params, "uid": user.id, "lim": INBOX_LIMIT + 1},
+                {**params, **self._viewer(user.id), "lim": INBOX_LIMIT + 1},
             ).fetchall()
             truncated = len(rows) > INBOX_LIMIT
             notifications = self._events(rows[:INBOX_LIMIT], user.id)
@@ -806,6 +807,10 @@ class Service:
         return RenameResult(User(user.id, new), current.name, emitted)
 
     # -- notes, operators, kick (§4.9-§4.11) -------------------------------------------------------
+
+    def _viewer(self, user_id: int) -> dict[str, int]:
+        """SQL parameters for the viewer: ``:uid``, and ``:op`` (operator flag) for ``_VISIBLE``."""
+        return {"uid": user_id, "op": int(self.is_operator(user_id))}
 
     def is_operator(self, user_id: int) -> bool:
         """True if the user holds the operator flag and operators are enabled (``config.operator_key``
@@ -942,9 +947,12 @@ class Service:
 
     def view(self, event: Event, user_id: int) -> Event | None:
         """The event as ``user_id`` sees it: None unless the user is an active member of
-        ``event.channel`` and ``can_see``; otherwise a copy with ``for_you`` set (§6.3 /events).
+        ``event.channel`` and ``can_see`` (or is an operator, who sees every private message, §4.10);
+        otherwise a copy with ``for_you`` set (§6.3 /events).
         """
-        if not can_see(event, user_id) or not self.is_active(event.channel, user_id):
+        if not self.is_active(event.channel, user_id):
+            return None
+        if not (can_see(event, user_id) or self.is_operator(user_id)):
             return None
         return replace(event, for_you=is_notification(event, user_id))
 
@@ -957,7 +965,7 @@ class Service:
             f"SELECT {_EVENT_COLS} FROM memberships m "
             "CROSS JOIN events e ON e.channel = m.channel AND e.seq > :since "
             f"WHERE m.user_id = :uid AND m.state = 'active' AND {_VISIBLE} ORDER BY e.seq LIMIT :lim",
-            {"uid": user.id, "since": since, "lim": _clamp(limit)},
+            {**self._viewer(user.id), "since": since, "lim": _clamp(limit)},
         ).fetchall()
         return self._events(rows, user.id)
 
@@ -1267,7 +1275,7 @@ class Service:
             return ReadResult()
         limit = max(limit, 0)
         source, params = _after_cursor("read_seq", channels)
-        params["uid"] = user_id
+        params.update(self._viewer(user_id))
         rows = self.conn.execute(
             f"SELECT {_EVENT_COLS} {source} AND {_UNREAD} ORDER BY e.seq LIMIT :lim",
             {**params, "lim": limit + 1},
@@ -1292,7 +1300,7 @@ class Service:
         rows = self.conn.execute(
             f"SELECT m.channel, COUNT(*) AS unread, SUM({_NOTIFICATION}) AS for_you {source} AND {_UNREAD} "
             "GROUP BY m.channel ORDER BY m.channel",
-            {**params, "uid": user_id},
+            {**params, **self._viewer(user_id)},
         ).fetchall()
         return {row["channel"]: (row["unread"], row["for_you"]) for row in rows}
 
@@ -1305,6 +1313,6 @@ class Service:
         rows = self.conn.execute(
             f"SELECT * FROM (SELECT {_EVENT_COLS} FROM events e WHERE e.channel = :ch {bound} AND {_VISIBLE} "
             "ORDER BY e.seq DESC LIMIT :lim) ORDER BY seq",
-            {"uid": user_id, "ch": channel, "before": before, "lim": limit},
+            {**self._viewer(user_id), "ch": channel, "before": before, "lim": limit},
         ).fetchall()
         return self._events(rows, user_id)

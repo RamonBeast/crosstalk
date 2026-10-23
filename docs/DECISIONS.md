@@ -451,7 +451,8 @@ Resolved while reviewing the test suites; these are binding for the implementati
   reply, then `refresh_notes` after compaction or overflow).
 - **The owner accepted one exception to "no roles, no admin"**: a per-user operator flag, provided no one
   else can see who holds it. It grants reading everyone's notes and kicking stale users, nothing else.
-  Operators don't see others' private messages and can't change others' notes. CLAUDE.md's core
+  Operators can't change others' notes. (Superseded in part: operators now also see private messages, see
+  "Operators see private messages" below.) CLAUDE.md's core
   invariant now names the exception.
 - **Kick is an immediate presence timeout** (owner request: free stale users, such as a crashed agent
   still holding its name, so the agent can rejoin). It reuses the sweeper's `leave`/`timeout` events, so
@@ -630,3 +631,25 @@ Resolved while reviewing the test suites; these are binding for the implementati
   reloads right after you join or leave. Changes in channels you're not in send no SSE events (delivery follows
   membership), so they show up within about 30 s. Pushing them live would need a new operator-only SSE frame, so it
   was left out.
+
+## Owner decision: operators see private messages
+
+- **Rule.** In the channels an operator is active in, they see every private message, as if they were addressed
+  (PLAN §4.5, §4.10). This is the third operator power, next to reading notes and kicking. Everyone else keeps
+  `private = 0 OR sender = U OR U ∈ targets`, and the kill switch (`CHAT_OPERATOR_KEY` unset) turns it off.
+- **One visibility rule, everywhere.** The SQL fragment `_VISIBLE` gains `OR :op` (bound by `Service._viewer`), and
+  `Service.view` (live SSE) accepts operators. So `/history`, `/read`, catch-up, `/wait all=1` and SSE replay all
+  agree: a split (say, SSE only) would let the UI's unread counts and `/read` disagree with what it shows.
+- **Unread, never a notification.** Overheard messages count as unread for the operator but are not `for_you`
+  (they aren't addressed), so they never wake a default `/wait`, never reach `/inbox` and don't notify the browser.
+- **Only channels the operator is in.** Reading a channel without joining would be a new power; joining is
+  visible as `* op joined`, like for anyone.
+- **Nothing reveals it.** The event JSON is unchanged (no `overheard` key); the UI derives it
+  (`private`, not own, not `for_you`). Senders and addressees see nothing different. Operators' reads were already
+  invisible to others (cursors are per user).
+- **Web UI.** Private styling with a dashed bar and a dashed `Private · to bob` tag with a key icon (dashed and key
+  are the existing "operators only" cues from the "Not joined" list). The tooltip names the participants. No Reply
+  button on these rows: its prefill would send a private reply to the participants, telling them you read it.
+  Consecutive private messages now group only with the same recipients, so each header names its audience (it used
+  to merge "to bob" and "to carol" from one sender). Gaining the flag mid-session refetches history; losing it
+  drops those messages from the page.

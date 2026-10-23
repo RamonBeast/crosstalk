@@ -220,6 +220,48 @@ def test_unsetting_the_key_disables_operators_and_setting_it_restores_them(make_
     assert on.is_operator(op.id)
 
 
+# --- operators see private messages (§4.10) -------------------------------------------------------
+
+
+def test_operator_sees_others_private_messages_everywhere_but_is_not_notified(svc):
+    alice, _bob, carol = team(svc, "alice", "bob", "carol")
+    op = svc.join("build", "op", operator_key=OPK).user
+    sent = svc.send(alice, "@bob the token is in the vault", private=True).emitted[0]
+    assert svc.pending(op, all=True) and not svc.pending(op)  # unread, but it doesn't wake a default wait
+    assert [c.for_you for c in svc.unread_counts(op)] == [0]
+    assert svc.inbox(op).notifications == []
+    (seen,) = svc.read(op).events
+    assert (seen.seq, seen.private, seen.for_you, seen.mentions) == (sent.seq, True, False, ("bob",))
+    assert [e.seq for e in svc.history(op).events if e.kind == "msg"] == [sent.seq]
+    assert [e.seq for e in svc.events_since(op, 0) if e.kind == "msg"] == [sent.seq]
+    assert svc.view(sent, op.id) is not None and not svc.view(sent, op.id).for_you
+    # everyone else keeps §4.5: carol (not addressed) sees nothing
+    assert svc.view(sent, carol.id) is None
+    assert not [e for e in svc.history(carol).events if e.kind == "msg"]
+    assert not [e for e in svc.read(carol).events if e.kind == "msg"]
+
+
+def test_operator_sees_private_messages_only_in_channels_they_are_in(svc):
+    alice, _bob = team(svc, "alice", "bob", channel="ops")
+    op = svc.join("build", "op", operator_key=OPK).user
+    sent = svc.send(alice, "@bob psst", private=True).emitted[0]
+    assert svc.view(sent, op.id) is None
+    assert not [e for e in svc.events_since(op, 0) if e.kind == "msg"]
+    assert err(svc.history, op, "ops").status == 403
+
+
+def test_operator_private_view_follows_the_kill_switch(make_service, tmp_path):
+    path = str(tmp_path / "shared.db")
+    on = make_service(db_path=path, operator_key=OPK)
+    alice, _bob = (on.join("build", n).user for n in ("alice", "bob"))
+    op = on.join("build", "op", operator_key=OPK).user
+    sent = on.send(alice, "@bob psst", private=True).emitted[0]
+    off = make_service(db_path=path)  # same DB, CHAT_OPERATOR_KEY unset
+    assert off.view(sent, op.id) is None
+    assert not [e for e in off.history(op).events if e.kind == "msg"]
+    assert on.view(sent, op.id) is not None
+
+
 # --- kick: service ---------------------------------------------------------------------------------
 
 
@@ -493,6 +535,21 @@ def test_notes_frames_reach_the_owner_and_operators_only(live, stream):
     httpx.post(f"{live}/send", headers=_bearer(ta), content=b"marker")  # barrier for the negative check
     other.expect(lambda f: f["event"] == "msg" and f["json"]["text"] == "marker")
     assert not [f for f in other.snapshot() if f["event"] == "notes"]
+
+
+def test_private_messages_stream_to_operators_but_not_to_third_parties(live, stream):
+    ta, _tb, tc = signup(live, "ada"), signup(live, "bob"), signup(live, "cyd")
+    to = signup(live, "op", operator_key=OPK)
+    third, oper = stream(live, tc), stream(live, to)
+    httpx.post(f"{live}/send", params={"private": 1}, headers=_bearer(ta), content=b"@bob psst")
+    frame = oper.expect(lambda f: f["event"] == "msg")
+    assert frame["json"]["private"] is True and frame["json"]["for_you"] is False
+    assert frame["json"]["mentions"] == ["bob"]
+    httpx.post(f"{live}/send", headers=_bearer(ta), content=b"marker")  # barrier for the negative check
+    third.expect(lambda f: f["event"] == "msg" and f["json"]["text"] == "marker")
+    assert [f["json"]["text"] for f in third.snapshot() if f["event"] == "msg"] == ["marker"]
+    hist = httpx.get(f"{live}/history", params={"format": "json"}, headers=_bearer(to)).json()
+    assert [m["text"] for m in hist["messages"] if m["kind"] == "msg"] == ["@bob psst", "marker"]
 
 
 # --- client ----------------------------------------------------------------------------------------

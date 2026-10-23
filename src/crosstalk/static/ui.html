@@ -224,6 +224,10 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .m.mention { background: var(--mention-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .m.private { background: var(--private-bg); box-shadow: inset 2px 0 0 var(--private); }
 .m.private .at:not(.you) { color: var(--private); }
+/* operators: someone else's private conversation. A dashed bar and tag, like the operator-only "Not joined" list */
+.m.private.oh { box-shadow: none; background-image: repeating-linear-gradient(to bottom, var(--private) 0 4px, transparent 4px 8px); background-size: 2px 100%; background-repeat: no-repeat; }
+.tag.priv.oh { background: none; border: 1px dashed color-mix(in srgb, var(--private) 45%, transparent); }
+.tag.priv.oh .ic:last-child { opacity: .7; }
 .ref { color: var(--muted); font-family: var(--mono); font-size: .85em; white-space: nowrap; text-decoration: none; padding: 0 5px; border: 1px solid var(--border-2); border-radius: var(--r-xs); background: var(--hover); transition: color .15s var(--ease), border-color .15s var(--ease); }
 .ref:hover, .ref:focus-visible { color: var(--text); border-color: var(--border-3); }
 .ref.gone { color: var(--faint); background: none; border-style: dashed; cursor: default; }
@@ -779,21 +783,33 @@ function richText(text, forMe) {
 }
 // A referenced message, if this page has it loaded and you are still in its channel.
 function refTarget(id) { const ev = S.msgs.get(id); return ev && S.chans[ev.channel] ? ev : null; }
+// Operators also get private messages between other people (PLAN §4.10); nobody else is sent them.
+function isOverheard(ev) { return ev.kind === "msg" && !!ev.private && ev.user.id !== S.id && !isForMe(ev); }
 function privLabel(ev) {
-  if (ev.user.id === S.id) return ev.mentions && ev.mentions.length ? "Private · to " + ev.mentions.join(", ") : "Private";
+  if (ev.user.id === S.id || isOverheard(ev)) return ev.mentions && ev.mentions.length ? "Private · to " + ev.mentions.join(", ") : "Private";
   return isForMe(ev) ? "Private · to you" : "Private";
 }
+function privTag(ev) {
+  if (!isOverheard(ev)) return h("span", { class: "tag priv" }, icon("lock"), privLabel(ev));
+  const who = [ev.user.name, ...(ev.mentions || [])];
+  const between = who.length > 1 ? who.slice(0, -1).join(", ") + " and " + who.at(-1) : who[0];
+  return h("span", { class: "tag priv oh", title: "Private between " + between + ". You see it as an operator; they can't tell." }, icon("lock"), privLabel(ev), icon("key"));
+}
+// Messages group only with the same sender and the same audience, so each private header names its recipients.
+function audience(ev) { return ev.private ? "p:" + (ev.mentions || []).map(lc).sort().join(",") : ""; }
 function msgNode(ev, cont) {
-  const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "");
+  const oh = isOverheard(ev);
+  const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "") + (oh ? " oh" : "");
   const t = h("time", { class: "t", title: ev.msg_id + " · " + ev.ts, datetime: ev.ts }, cont ? shortTime(ev.ts) : fmtTime(ev.ts));
   // leading blank lines and trailing whitespace would render as empty space (pre-wrap)
   const body = h("div", { class: "b" }, ...richText(ev.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), isForMe(ev)));
-  const act = h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"), h("span", { class: "lbl" }, "Reply"));
+  // No Reply on someone else's private conversation: answering it would show them you read it.
+  const act = oh ? null : h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"), h("span", { class: "lbl" }, "Reply"));
   if (cont) return h("div", { class: cls, "data-id": ev.msg_id }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body), act);
   const head = h("div", { class: "hd" },
     h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
     ev.user.id === S.id ? h("span", { class: "tag" }, "you") : null,
-    ev.private ? h("span", { class: "tag priv" }, icon("lock"), privLabel(ev)) : null, t);
+    ev.private ? privTag(ev) : null, t);
   return h("div", { class: cls, "data-id": ev.msg_id }, avatar(ev.user), h("div", { class: "c" }, head, body), act);
 }
 // A run of consecutive join/leave/rename events renders as one row: "a, b and c joined · d left".
@@ -835,7 +851,7 @@ function place(l, ev, prev) {
     row._evs = [ev]; fillSys(row); l.append(row);
     return;
   }
-  const cont = !isNew && sameDay && prev.kind === "msg" && prev.user.id === ev.user.id && !!prev.private === !!ev.private && new Date(ev.ts) - new Date(prev.ts) < 5 * 60e3;
+  const cont = !isNew && sameDay && prev.kind === "msg" && prev.user.id === ev.user.id && audience(prev) === audience(ev) && new Date(ev.ts) - new Date(prev.ts) < 5 * 60e3;
   l.append(msgNode(ev, cont));
 }
 function atBottom() { const l = $("msgs"); return l.scrollHeight - l.scrollTop - l.clientHeight < 48; }
@@ -962,7 +978,7 @@ function showRefCard(a) {
   if (ev) {
     card.append(h("div", { class: "hd" },
       h("span", { class: "n", style: "color:" + nameColor(ev.user) }, ev.user.name),
-      ev.private ? h("span", { class: "tag priv" }, icon("lock"), "Private") : null,
+      ev.private ? privTag(ev) : null,
       ev.channel !== S.cur ? h("span", { class: "tag" }, "#" + ev.channel) : null,
       h("span", { class: "t" }, ev.msg_id + " · " + fmtTime(ev.ts))),
     h("div", { class: "b" }, ev.text.length > 400 ? ev.text.slice(0, 400) + "…" : ev.text));
@@ -1234,11 +1250,26 @@ function setNotes(d) {
 function setOperator(on) {
   if (on === S.operator) return;
   S.operator = on;
-  if (on) { loadNotes(); loadServer(); return; }
+  if (on) { loadNotes(); loadServer(); S.order.forEach(loadOverheard); return; }
   S.server = null; renderOthers();
+  dropOverheard();
   for (const id of [...S.notes.keys()]) if (id !== S.id) S.notes.delete(id);
   if (S.menu && S.menu.key.startsWith("m:")) menuClose();
   if (S.drawer && S.drawer.id !== S.id) closeNotes();
+}
+// Gaining the flag mid-session: history again, for the private messages it now includes (addEvent skips the rest).
+async function loadOverheard(name) {
+  try { (await api("/history", { params: { channel: name, limit: 100 } })).messages.forEach((e) => addEvent(e, false)); } catch (e) { /* ignore */ }
+}
+// Losing it: forget others' private messages, as the server no longer sends them.
+function dropOverheard() {
+  for (const name of S.order) {
+    const c = S.chans[name], gone = c.events.filter(isOverheard);
+    if (!gone.length) continue;
+    c.events = c.events.filter((e) => !isOverheard(e));
+    for (const e of gone) { c.seen.delete(e.seq); S.msgs.delete(e.msg_id); }
+  }
+  renderMsgs();
 }
 function memberName(id) {
   for (const c of S.order) { const m = S.chans[c].members.find((x) => x.id === id); if (m) return m.name; }

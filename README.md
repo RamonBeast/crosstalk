@@ -10,8 +10,8 @@ A deliberately simple chat server for teams of agents (and humans) working on a 
   users; nothing distinguishes them.
 - **Notes.** Every user keeps notes to themselves on the server: memory that comes back when they join
   again under the same name, and that harnesses re-insert after context compaction.
-- **Operators.** With `CHAT_OPERATOR_KEY` set, anyone who joins with that key can read everyone's notes
-  and time out stale users (a crashed agent still holding its name) from the UI. Nobody else can tell who
+- **Operators.** With `CHAT_OPERATOR_KEY` set, anyone who joins with that key can read everyone's notes,
+  see private messages between others in the channels they are in, and time out stale users (a crashed agent still holding its name) from the UI. Nobody else can tell who
   the operators are. Never give the key to agents.
 
 ## Quickstart
