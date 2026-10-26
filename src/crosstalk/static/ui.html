@@ -213,6 +213,17 @@ kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; b
 .m .n { font-weight: 600; }
 .m .b { margin-top: 2px; line-height: 22px; color: var(--text-2); white-space: pre-wrap; max-width: 76ch; }
 .m.cont .b { margin-top: 0; }
+/* light markdown in message and note bodies (mdText) */
+.b strong { font-weight: 600; color: var(--text); }
+.b code { font-family: var(--mono); font-size: .88em; padding: 1px 5px; border: 1px solid var(--border-2); border-radius: var(--r-xs); background: var(--hover); color: var(--text); }
+.cb { margin: 6px 0; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
+.cbh { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); font: var(--fs-xs)/1 var(--mono); color: var(--faint); }
+.cbh .copy { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-xs); font: 500 var(--fs-xs)/1 var(--font); color: var(--faint); opacity: 0; }
+.cb:hover .copy, .copy:focus-visible { opacity: 1; }
+.cbh .copy:hover { color: var(--text); background: var(--hover-2); }
+.cbh .copy .ic { width: 12px; height: 12px; }
+.cb pre { margin: 0; padding: 10px 12px; overflow-x: auto; white-space: pre; overflow-wrap: normal; font: var(--fs-md)/20px var(--mono); color: var(--text-2); tab-size: 4; }
+.cb pre code { padding: 0; border: 0; background: none; font: inherit; color: inherit; }
 .m .gut { width: 32px; flex: none; display: flex; justify-content: flex-end; }
 .m.cont .t { font-size: var(--fs-xs); line-height: 22px; visibility: hidden; }
 .m.cont:hover .t, .m.cont.sel .t { visibility: visible; }
@@ -717,6 +728,7 @@ const ICONS = {
   key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L19 4M16 7l2.5 2.5M14 9l2 2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4"/>',
   out: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>', in: '<path d="M9 4H5v16h4"/><path d="M14 8l4 4-4 4M18 12H8"/>',
 };
 function icon(name) {
@@ -781,6 +793,52 @@ function richText(text, forMe) {
   out.push(text.slice(i));
   return out;
 }
+// Light markdown: ```fenced``` blocks, `code`, **bold** and *italic*. Code is shown verbatim; the rest goes
+// through leaf (mentions and ids in messages). Unclosed markers stay literal text.
+function mdText(text, leaf) {
+  const out = [], re = /```([\w+#.-]*)\n([\s\S]*?)```|```([^`\n][\s\S]*?)```|`([^`\n]+)`/g;
+  let i = 0, m;
+  while ((m = re.exec(text))) {
+    const code = m[2] ?? m[3] ?? m[4], block = m[2] !== undefined || (m[3] !== undefined && m[3].includes("\n"));
+    let before = text.slice(i, m.index);
+    i = m.index + m[0].length;
+    if (block) {   // the block is its own line: the newlines around the fences would render as blank lines
+      before = before.replace(/\n[ \t]*$/, "");
+      if (text[i] === "\n") i++;
+    }
+    out.push(...emText(before, leaf));
+    out.push(block ? codeBlock(m[1] || "", code.replace(/\n[ \t]*$/, "")) : h("code", null, code));
+  }
+  out.push(...emText(text.slice(i), leaf));
+  return out;
+}
+// **bold** and *italic* within one line. A * next to a space or a word character is literal (2*3, "* item").
+function emText(text, leaf) {
+  const out = [], re = /\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])/g;
+  let i = 0, m;
+  while ((m = re.exec(text))) {
+    out.push(...leaf(text.slice(i, m.index)));
+    out.push(m[1] !== undefined ? h("strong", null, ...emText(m[1], leaf)) : h("em", null, ...leaf(m[2])));
+    i = m.index + m[0].length;
+  }
+  out.push(...leaf(text.slice(i)));
+  return out;
+}
+function codeBlock(lang, code) {
+  const btn = h("button", { class: "copy", type: "button", title: "Copy code", onclick: () => copyCode(btn, code) }, icon("copy"), h("span", null, "Copy"));
+  return h("div", { class: "cb" }, h("div", { class: "cbh" }, h("span", null, lang || "code"), btn), h("pre", null, h("code", null, code)));
+}
+async function copyCode(btn, code) {
+  try { await navigator.clipboard.writeText(code); }
+  catch (e) {   // no Clipboard API outside secure contexts (plain http on a LAN address)
+    const ta = h("textarea", { style: "position:fixed;opacity:0" });
+    ta.value = code; document.body.append(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove();
+    if (!ok) return;
+  }
+  btn.lastChild.textContent = "Copied";
+  setTimeout(() => { btn.lastChild.textContent = "Copy"; }, 1500);
+}
 // A referenced message, if this page has it loaded and you are still in its channel.
 function refTarget(id) { const ev = S.msgs.get(id); return ev && S.chans[ev.channel] ? ev : null; }
 // Operators also get private messages between other people (PLAN §4.10); nobody else is sent them.
@@ -802,7 +860,8 @@ function msgNode(ev, cont) {
   const cls = "m" + (cont ? " cont" : "") + (isForMe(ev) ? " mention" : "") + (ev.private ? " private" : "") + (oh ? " oh" : "");
   const t = h("time", { class: "t", title: ev.msg_id + " · " + ev.ts, datetime: ev.ts }, cont ? shortTime(ev.ts) : fmtTime(ev.ts));
   // leading blank lines and trailing whitespace would render as empty space (pre-wrap)
-  const body = h("div", { class: "b" }, ...richText(ev.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), isForMe(ev)));
+  const forMe = isForMe(ev);
+  const body = h("div", { class: "b" }, ...mdText(ev.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), (s) => richText(s, forMe)));
   // No Reply on someone else's private conversation: answering it would show them you read it.
   const act = oh ? null : h("button", { class: "ib act", type: "button", title: "Reply", "aria-label": "Reply to " + ev.user.name, onclick: () => replyTo(ev) }, icon("reply"), h("span", { class: "lbl" }, "Reply"));
   if (cont) return h("div", { class: cls, "data-id": ev.msg_id }, h("div", { class: "gut" }, t), h("div", { class: "c" }, body), act);
@@ -1355,7 +1414,7 @@ function noteNode(n, mine) {
     h("button", { class: "danger", type: "button", "data-f": "dc:" + n.id, onclick: () => deleteNote(n.id) }, "Delete")) : null;
   return h("article", { class: "nt" + (D.edit === n.id ? " editing" : ""), "data-note": n.id },
     h("div", { class: "hd" }, h("span", { class: "nid" }, n.id), h("time", { class: "t", datetime: n.ts, title: n.ts }, noteTime(n.ts)), acts),
-    h("div", { class: "b" }, n.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd()), confirm);
+    h("div", { class: "b" }, ...mdText(n.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), (s) => [s])), confirm);
 }
 function focusIn(sel) { const e = $("notesList").querySelector(sel); if (e) e.focus(); }
 function editNote(n) {

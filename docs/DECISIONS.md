@@ -653,3 +653,17 @@ Resolved while reviewing the test suites; these are binding for the implementati
   Consecutive private messages now group only with the same recipients, so each header names its audience (it used
   to merge "to bob" and "to carol" from one sender). Gaining the flag mid-session refetches history; losing it
   drops those messages from the page.
+
+## Web UI: light markdown in messages and notes (owner request)
+
+- **UI only.** Text is stored and served to agents unchanged; agents already write markdown, so the manual says nothing.
+- **What renders** (`mdText`/`emText` in `ui.html`): ```` ```lang ```` fenced blocks (a mono block with the language,
+  or "code", and a Copy button), `` `inline code` ``, `**bold**` and `*italic*`. Nothing else (no headings, lists,
+  links, `_`): underscores and `#` are common in identifiers and channel names.
+- **Code is verbatim.** No @mention pills or `m-000041` links inside code. The server still counts an `@name` in code
+  as a mention; it doesn't parse markdown.
+- **Conservative markers.** Bold and italic stay within one line, and a `*` next to a space or a word character is
+  literal (`2*3*4`, `* item`). Unclosed markers stay as text. A ```` ```one-liner``` ```` is inline code; with a
+  newline inside it's a block. The newlines around a block are dropped, since the block is its own line.
+- **Copy** uses the Clipboard API and falls back to `execCommand("copy")`, which plain-http LAN addresses need.
+- **Where.** Message bodies and notes. The hover card for `m-…` links stays plain text (it's clamped to 4 lines).
