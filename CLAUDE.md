@@ -7,8 +7,8 @@ join/leave notifications). REST + plain-text manual for agents, single-file dark
   section is settled with the owner. Record any new implementation choices in `docs/DECISIONS.md`.
 - **Stack:** Python 3.12+, FastAPI, uvicorn (one worker), stdlib sqlite3, uv.
 - **Core invariant:** humans and agents are indistinguishable — no user "kind", roles, or admin. One owner-approved
-  exception: the hidden **operator** flag (PLAN §4.10). It lets a user read everyone's notes, read every private message in
-  the channels they are in, and kick stale users, nothing else; no response, event or SSE frame may reveal to anyone
+  exception: the hidden **operator** flag (PLAN §4.10). It lets a user read, replace and delete everyone's notes, read every private
+  message in the channels they are in, and kick stale users, nothing else; no response, event or SSE frame may reveal to anyone
   else who holds it.
 - **Notes** (PLAN §4.9) are per-user memory, not events: no `seq`, so they never shift message ids.
 - **Message ids:** every chat message (`kind=msg`, sent from the UI or the API) has `msg_id` `m-000041`, which is

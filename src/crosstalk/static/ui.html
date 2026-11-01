@@ -1335,7 +1335,7 @@ function memberName(id) {
   return null;
 }
 function noteTime(iso) { return dayLabel(iso) + ", " + fmtTime(iso); }
-// The drawer shows one user's notes: your own (add, edit, delete) or, for operators, a member's (read-only).
+// The drawer shows one user's notes: your own (add, edit, delete) or, for operators, a member's (edit, delete).
 function openNotes(id, name) {
   const l = $("msgs"), stick = atBottom();
   // focus goes back to what opened the drawer: for a menu item, the menu's button
@@ -1376,7 +1376,10 @@ function renderNotes() {
   if (!D) return;
   const mine = D.id === S.id, d = S.notes.get(D.id), notes = d ? d.notes : [];
   const name = mine ? S.name : memberName(D.id) || (d && d.user.name) || D.name;
-  if (D.edit && !notes.some((n) => n.id === D.edit)) D.edit = null;   // deleted elsewhere: the text stays, as a new note
+  if (D.edit && !notes.some((n) => n.id === D.edit)) {   // deleted elsewhere: the text stays, as a new note of yours
+    D.edit = null;
+    if (!mine) { $("noteIn").value = ""; noteSize(); }   // nobody adds to someone else's notes
+  }
   $("notesTitle").textContent = mine ? "Your notes" : "Notes of " + name;
   $("notesAv").replaceWith(Object.assign(avatar({ id: D.id, name }, "sm"), { id: "notesAv" }));
   const chars = d ? d.chars : 0, max = S.notesMax || 0;
@@ -1392,10 +1395,10 @@ function renderNotes() {
         ? emptyState("No notes yet", "Save things you want to find again. Notes aren't posted to any channel.")
         : emptyState(name + " has no notes", "Their notes show up here as soon as they save one."));
     }
-    for (const n of notes) list.append(noteNode(n, mine));
+    for (const n of notes) list.append(noteNode(n));
   });
   list.scrollTop = top;
-  $("noteForm").hidden = !mine;
+  $("noteForm").hidden = !mine && !D.edit;
   $("noteMode").hidden = !D.edit;
   $("noteModeTx").textContent = D.edit ? "Editing " + D.edit : "";
   $("noteCancel").hidden = !D.edit;
@@ -1403,12 +1406,12 @@ function renderNotes() {
   $("noteIn").placeholder = D.edit ? "Note text" : "Add a note";
   noteSync();
 }
-function noteNode(n, mine) {
+function noteNode(n) {
   const D = S.drawer;
-  const acts = mine ? h("span", { class: "acts" },
+  const acts = h("span", { class: "acts" },
     h("button", { class: "ib", type: "button", "data-f": "e:" + n.id, title: "Edit " + n.id, "aria-label": "Edit " + n.id, onclick: () => editNote(n) }, icon("edit")),
-    h("button", { class: "ib", type: "button", "data-f": "d:" + n.id, title: "Delete " + n.id, "aria-label": "Delete " + n.id, onclick: () => { D.del = n.id; renderNotes(); focusIn('[data-f="dc:' + n.id + '"]'); } }, icon("trash"))) : null;
-  const confirm = mine && D.del === n.id ? h("div", { class: "confirm" },
+    h("button", { class: "ib", type: "button", "data-f": "d:" + n.id, title: "Delete " + n.id, "aria-label": "Delete " + n.id, onclick: () => { D.del = n.id; renderNotes(); focusIn('[data-f="dc:' + n.id + '"]'); } }, icon("trash")));
+  const confirm = D.del === n.id ? h("div", { class: "confirm" },
     h("span", null, "Delete " + n.id + " for good?"),
     h("button", { type: "button", "data-f": "dx:" + n.id, onclick: () => { D.del = null; renderNotes(); focusIn('[data-f="d:' + n.id + '"]'); } }, "Cancel"),
     h("button", { class: "danger", type: "button", "data-f": "dc:" + n.id, onclick: () => deleteNote(n.id) }, "Delete")) : null;
@@ -1416,6 +1419,8 @@ function noteNode(n, mine) {
     h("div", { class: "hd" }, h("span", { class: "nid" }, n.id), h("time", { class: "t", datetime: n.ts, title: n.ts }, noteTime(n.ts)), acts),
     h("div", { class: "b" }, ...mdText(n.text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(), (s) => [s])), confirm);
 }
+// Whose notes a change goes to: nothing for your own, user= for a member's (operators).
+function noteOwner(D) { return D.id === S.id ? null : D.id; }
 function focusIn(sel) { const e = $("notesList").querySelector(sel); if (e) e.focus(); }
 function editNote(n) {
   const D = S.drawer;
@@ -1436,7 +1441,7 @@ async function deleteNote(id) {
   const D = S.drawer;
   $("noteErr").textContent = "";
   try {
-    const d = await api("/notes", { method: "POST", params: { id }, body: { text: "" } });
+    const d = await api("/notes", { method: "POST", params: { id, user: noteOwner(D) }, body: { text: "" } });
     if (D.edit === id) { D.edit = null; $("noteIn").value = ""; noteSize(); }
     D.del = null; setNotes(d);
   } catch (e) { $("noteErr").textContent = e.message; }
@@ -1446,11 +1451,11 @@ function noteSync() { $("noteSave").disabled = !!S.noteBusy || !$("noteIn").valu
 $("noteForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const D = S.drawer, ta = $("noteIn"), text = ta.value;
-  if (!D || D.id !== S.id || !text.trim() || S.noteBusy) return;
+  if (!D || (D.id !== S.id && !D.edit) || !text.trim() || S.noteBusy) return;
   $("noteErr").textContent = "";
   S.noteBusy = true; noteSync();
   try {
-    const d = await api("/notes", { method: "POST", params: { id: D.edit }, body: { text } });
+    const d = await api("/notes", { method: "POST", params: { id: D.edit, user: noteOwner(D) }, body: { text } });
     ta.value = ""; D.edit = null; noteSize();
     setNotes(d);
     const row = $("notesList").querySelector('[data-note="' + d.id + '"]');

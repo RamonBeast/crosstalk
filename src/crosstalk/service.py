@@ -442,9 +442,13 @@ def _parse_note_id(value: str) -> int:
     return int(match.group(1))
 
 
-def _no_note(note_id: int, notes: Sequence[Note]) -> ChatError:
+def _no_note(note_id: int, notes: Sequence[Note], owner: str | None = None) -> ChatError:
     """404 for an id the caller doesn't own: unknown and someone else's read the same."""
-    hint = "your notes are " + ", ".join(f"n{n.id}" for n in notes) if notes else "you have no notes"
+    ids = ", ".join(f"n{n.id}" for n in notes)
+    if owner:
+        hint = f"{owner}'s notes are {ids}" if notes else f"{owner} has no notes"
+    else:
+        hint = f"your notes are {ids}" if notes else "you have no notes"
     return ChatError(404, f"no note n{note_id}", hint)
 
 
@@ -839,7 +843,8 @@ class Service:
     def change_note(
         self, user: User, text: str | None, note_id: str | None = None, of: str | None = None
     ) -> NotesResult:
-        """Add, replace or delete one of the caller's notes (§6.3 POST /notes).
+        """Add, replace or delete one of the caller's notes, or as an operator replace or delete someone
+        else's (§6.3 POST /notes, §4.10).
 
         - no ``note_id``: add ``text`` (400 ``empty note`` when empty or whitespace);
         - ``note_id`` and text: replace that note's text (its id stays, its time updates);
@@ -847,32 +852,37 @@ class Service:
 
         ``note_id`` accepts ``n12``, ``N12`` or ``12`` (400 otherwise); an unknown id or someone else's
         note is 404, worded the same either way. A change that would push the total past
-        ``config.notes_max`` characters is 413. ``of`` naming anyone but the caller is 403, operators
-        included. Returns all the caller's notes with ``action`` and ``note_id`` set.
+        ``config.notes_max`` characters is 413. ``of`` (a name or ``u7``) picks whose notes: naming
+        anyone else needs the operator flag (403 otherwise, decided before looking the name up), and
+        operators can't add to someone else's notes (400). Returns all the owner's notes with ``action``
+        and ``note_id`` set.
         """
-        if of is not None and self._notes_target(user, of, verb="change").id != user.id:
-            raise ChatError(403, "you can only change your own notes", "drop user=")
+        owner = self._notes_target(user, of, verb="change")
+        foreign = owner.id != user.id
         empty = text is None or not text.strip()
         nid = None if note_id is None else _parse_note_id(note_id)
+        if nid is None and foreign:
+            hint = f"add id=<id> to replace or delete one of {owner.name}'s notes"
+            raise ChatError(400, "note id required", hint)
         if nid is None and empty:
             raise ChatError(400, "empty note", "send some text (to delete a note, add id=<id>)")
         now = db.format_ts(self._now())
         with self.conn:
-            current = self._notes_of(user)
+            current = self._notes_of(owner)
             action: NoteAction
             if nid is None:
                 assert text is not None
                 self._check_notes_size(current.chars + len(text))
                 cur = self.conn.execute(
                     "INSERT INTO notes (user_id, text, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                    (user.id, text, now, now),
+                    (owner.id, text, now, now),
                 )
                 assert cur.lastrowid is not None
                 nid, action = cur.lastrowid, "saved"
             else:
                 old = next((n for n in current.notes if n.id == nid), None)
                 if old is None:
-                    raise _no_note(nid, current.notes)
+                    raise _no_note(nid, current.notes, owner.name if foreign else None)
                 if empty:
                     self.conn.execute("DELETE FROM notes WHERE id = ?", (nid,))
                     action = "deleted"
@@ -883,7 +893,7 @@ class Service:
                         "UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, now, nid)
                     )
                     action = "replaced"
-            result = self._notes_of(user)
+            result = self._notes_of(owner)
         result.action, result.note_id = action, nid
         return result
 

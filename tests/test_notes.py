@@ -127,7 +127,7 @@ def test_others_cannot_read_or_change_notes(svc):
     assert svc.notes(bob, f"u{bob.id}").user == bob
 
 
-def test_operator_reads_anyone_but_changes_only_their_own(svc):
+def test_operator_reads_anyone(svc):
     alice, bob = team(svc, "alice", "bob")
     op = svc.join("build", "op", operator_key=OPK).user
     svc.change_note(alice, "a1")
@@ -137,8 +137,52 @@ def test_operator_reads_anyone_but_changes_only_their_own(svc):
     assert [r.user.name for r in svc.all_notes(op)] == ["alice", "bob"]
     e = err(svc.notes, op, "nobody")
     assert (e.status, e.message) == (404, 'no user "nobody"')
-    assert err(svc.change_note, op, "x", None, "alice").status == 403
-    assert err(svc.change_note, op, "", "n1").status == 404  # alice's n1 is not op's
+
+
+def test_operator_replaces_and_deletes_anyones_notes(svc, clock):
+    alice, _bob = team(svc, "alice", "bob")
+    op = svc.join("build", "op", operator_key=OPK).user
+    svc.change_note(alice, "a1")
+    svc.change_note(alice, "a2")
+    clock.advance(60)
+    r = svc.change_note(op, "fixed", "n1", "alice")
+    assert (r.user, r.action, r.note_id) == (alice, "replaced", 1)
+    assert [(n.id, n.text) for n in r.notes] == [(1, "fixed"), (2, "a2")]
+    assert r.notes[0].ts > r.notes[1].ts
+    r = svc.change_note(op, "", "n2", f"u{alice.id}")
+    assert (r.user, r.action, r.note_id) == (alice, "deleted", 2)
+    assert [n.text for n in svc.notes(alice).notes] == ["fixed"]
+    assert svc.notes(op).notes == []  # the notes stay alice's
+
+
+def test_operator_changes_are_limited_to_replace_and_delete(svc):
+    alice, bob = team(svc, "alice", "bob")
+    op = svc.join("build", "op", operator_key=OPK).user
+    svc.change_note(alice, "a" * 90)
+    e = err(svc.change_note, op, "x", None, "alice")
+    assert (e.status, e.message) == (400, "note id required")
+    assert e.hint == "add id=<id> to replace or delete one of alice's notes"
+    assert err(svc.change_note, op, "", "n1").hint == "you have no notes"  # no user=: only your own
+    e = err(svc.change_note, op, "x", "n9", "alice")
+    assert (e.status, e.message, e.hint) == (404, "no note n9", "alice's notes are n1")
+    e = err(svc.change_note, op, "x", "n1", "bob")
+    assert (e.status, e.message, e.hint) == (404, "no note n1", "bob has no notes")
+    assert err(svc.change_note, op, "x", "n1", "nobody").status == 404
+    assert err(svc.change_note, op, "b" * 101, "n1", "alice").status == 413  # the owner's cap
+    assert [n.text for n in svc.notes(alice).notes] == ["a" * 90]
+    assert err(svc.change_note, bob, "x", "n1", "alice").status == 403
+    assert err(svc.change_note, bob, "", "n1", "nobody").status == 403  # no name probing
+
+
+def test_operator_changes_stop_with_the_kill_switch(make_service, tmp_path):
+    path = str(tmp_path / "kill.db")
+    svc = make_service(db_path=path, operator_key=OPK)
+    alice = svc.join("build", "alice").user
+    op = svc.join("build", "op", operator_key=OPK).user
+    svc.change_note(alice, "a1")
+    off = make_service(db_path=path, operator_key=None)
+    e = err(off.change_note, op, "x", "n1", "alice")
+    assert (e.status, e.message) == (403, "you can only change your own notes")
 
 
 def test_join_reply_carries_notes_and_a_reclaimed_name_gets_them_back(svc, clock):
@@ -453,6 +497,28 @@ def test_operator_over_http_reads_all_and_kicks(live):
     assert r.json() == {"user": {"id": "u1", "name": "ada"}, "channels": ["build"], "text": r.json()["text"]}
 
 
+def test_operator_changes_notes_over_http(live):
+    ta, tb = signup(live, "ada"), signup(live, "bob")
+    to = signup(live, "op", operator_key=OPK)
+    httpx.post(f"{live}/notes", headers=_bearer(ta), content=b"one")
+    httpx.post(f"{live}/notes", headers=_bearer(ta), content=b"two")
+    r = httpx.post(f"{live}/notes", params={"id": "n1", "user": "ada"}, headers=_bearer(to), content=b"ONE")
+    assert r.text.startswith("replaced n1\n--- notes of ada (2 notes · 6/4000 chars) ---\nn1 ")
+    r = httpx.post(f"{live}/notes", data={"id": "n1", "user": "ada", "text": "uno"}, headers=_bearer(to))
+    assert r.text.startswith("replaced n1\n--- notes of ada ") and " uno\n" in r.text
+    r = httpx.post(f"{live}/notes", data={"id": "n2", "user": "u1"}, headers=_bearer(to))  # curl -d
+    assert r.text.startswith("deleted n2\n--- notes of ada (1 note · 3/4000 chars) ---\n")
+    params = {"user": "ada", "format": "json"}
+    r = httpx.post(f"{live}/notes", params=params, headers=_bearer(to), json={"id": "n1", "text": ""})
+    assert (r.json()["user"]["name"], r.json()["action"], r.json()["id"]) == ("ada", "deleted", "n1")
+    assert r.json()["text"] == "deleted n1\n(ada has no notes)"
+    assert httpx.get(f"{live}/notes", headers=_bearer(to)).text == "(no notes)\n"
+    httpx.post(f"{live}/notes", headers=_bearer(ta), content=b"three")
+    r = httpx.post(f"{live}/notes", data={"id": "n3", "user": "ada"}, headers=_bearer(tb))
+    assert (r.status_code, r.text) == (403, "error: you can only change your own notes — drop user=\n")
+    assert " three\n" in httpx.get(f"{live}/notes", headers=_bearer(ta)).text
+
+
 def test_kick_ends_open_waits_and_streams_and_frees_the_name(live, stream):
     ta, tb = signup(live, "ada"), signup(live, "bob")
     to = signup(live, "op", operator_key=OPK)
@@ -532,6 +598,23 @@ def test_notes_frames_reach_the_owner_and_operators_only(live, stream):
         assert frame["id"] is None
         assert frame["json"]["user"] == {"id": "u1", "name": "ada"}
         assert [n["text"] for n in frame["json"]["notes"]] == ["hello notes"]
+    httpx.post(f"{live}/send", headers=_bearer(ta), content=b"marker")  # barrier for the negative check
+    other.expect(lambda f: f["event"] == "msg" and f["json"]["text"] == "marker")
+    assert not [f for f in other.snapshot() if f["event"] == "notes"]
+
+
+def test_notes_frames_for_an_operator_change_dont_name_who_made_it(live, stream):
+    ta, tb = signup(live, "ada"), signup(live, "bob")
+    to = signup(live, "op", operator_key=OPK)
+    httpx.post(f"{live}/notes", headers=_bearer(ta), content=b"before")
+    own, other, oper = stream(live, ta), stream(live, tb), stream(live, to)
+    httpx.post(f"{live}/notes", params={"id": "n1", "user": "ada"}, headers=_bearer(to), content=b"after")
+    for reader in (own, oper):
+        frame = reader.expect(lambda f: f["event"] == "notes")
+        assert frame["id"] is None
+        assert set(frame["json"]) == {"user", "notes", "chars", "max"}
+        assert frame["json"]["user"] == {"id": "u1", "name": "ada"}
+        assert [n["text"] for n in frame["json"]["notes"]] == ["after"]
     httpx.post(f"{live}/send", headers=_bearer(ta), content=b"marker")  # barrier for the negative check
     other.expect(lambda f: f["event"] == "msg" and f["json"]["text"] == "marker")
     assert not [f for f in other.snapshot() if f["event"] == "notes"]

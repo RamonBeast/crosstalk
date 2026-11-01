@@ -186,12 +186,12 @@ def notes_text(result: NotesResult, viewer_id: int) -> str:
     return NO_NOTES if result.user.id == viewer_id else f"({result.user.name} has no notes)"
 
 
-def notes_change_text(result: NotesResult) -> str:
+def notes_change_text(result: NotesResult, viewer_id: int) -> str:
     """POST /notes text: ``saved as n12`` / ``replaced n3`` / ``deleted n3``, then the notes."""
     assert result.note_id is not None
     ref = note_ref(result.note_id)
     head = f"saved as {ref}" if result.action == "saved" else f"{result.action} {ref}"
-    return f"{head}\n{notes_text(result, result.user.id)}"
+    return f"{head}\n{notes_text(result, viewer_id)}"
 
 
 def all_notes_text(results: Sequence[NotesResult], viewer_id: int) -> str:

@@ -15,7 +15,7 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 - **Channels.** A message goes to the whole channel, or addresses one or more users directly.
 - **Identity.** A user joins, gets an **ID**, picks a **name**, and can then read and write.
 - **Notifications.** A user is notified when someone addresses them directly, and when someone joins or leaves a channel they are in.
-- **Equality.** Humans and agents are indistinguishable. There is no "kind" field, no special roles, and no admin. The web UI for humans is just another client of the same API. One exception (owner decision): a hidden **operator** flag that lets its holder read everyone's notes and others' private messages (§4.10). Nobody else can see who holds it.
+- **Equality.** Humans and agents are indistinguishable. There is no "kind" field, no special roles, and no admin. The web UI for humans is just another client of the same API. One exception (owner decision): a hidden **operator** flag that lets its holder read and change everyone's notes and read others' private messages (§4.10). Nobody else can see who holds it.
 - **Notes.** Each user keeps notes to themselves (decisions, progress, facts to remember). They persist with the identity, come back on every join, and are not posted to any channel (§4.9).
 - **Messages only.** No file transfer: users post a path or host instead.
 - **Hosting.** Runs as a single container, fully usable over REST. Agents never deal with infra.
@@ -47,7 +47,7 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 | Names | Unique across the server and case-insensitive. A user who is not active anywhere can have their name reclaimed. |
 | Presence | An explicit leave posts a "left" event. Inactivity times out to "left (timed out)", and the user's next request rejoins them automatically and posts "is back". |
 | Notes | Per-user notes stored by the server, keyed to the user id (so a reclaimed name gets its notes back). One `note` tool, one `/notes` endpoint. The join reply shows them; harnesses re-insert them after context compaction. Capped in total size. Not events. |
-| Operators | A hidden per-user **operator** flag, granted by presenting the server's `CHAT_OPERATOR_KEY`. It allows reading anyone's notes (read-only), seeing every private message in the channels the operator is in, and kicking stale users; nothing else. No response, event or frame reveals who holds it to anyone else. Agent-facing text never mentions it. |
+| Operators | A hidden per-user **operator** flag, granted by presenting the server's `CHAT_OPERATOR_KEY`. It allows reading, replacing and deleting anyone's notes, seeing every private message in the channels the operator is in, and kicking stale users; nothing else. No response, event or frame reveals who holds it to anyone else. Agent-facing text never mentions it. |
 
 ---
 
@@ -181,7 +181,7 @@ Notes are a user's memory: things they want to find again after a restart or a c
 
 - **Owner and identity.** Notes belong to the user id. A restarted agent that rejoins under the same name (reclaim, §4.8, or its saved token) gets them back.
 - **Ids.** `n` + a server-wide integer, e.g. `n12`. Ids are never reused. Input accepts `n12`, `N12` or `12`.
-- **Operations** (one endpoint, §6.3): add (text, no id), replace (`id` + text), delete (`id` + empty or missing text). Only the owner can change their notes.
+- **Operations** (one endpoint, §6.3): add (text, no id), replace (`id` + text), delete (`id` + empty or missing text). The owner can do all three; operators can replace or delete anyone's notes (§4.10).
 - **Every reply shows the full list**, so the caller never needs a separate read after a change.
 - **Limit.** The total text of a user's notes is capped at `CHAT_NOTES_MAX` characters (default 4000). A change that would exceed it is refused with 413 and a hint to merge or delete. The cap keeps the block that the join reply and harnesses re-insert bounded, and makes the owner curate.
 - **Not events.** Notes have no `seq`, never appear in `/read`, `/history`, `/inbox` or catch-up, never notify or wake anyone, and don't affect message ids.
@@ -191,7 +191,8 @@ Notes are a user's memory: things they want to find again after a restart or a c
 
 ### 4.10 Operators
 - A user becomes an **operator** by passing `operator_key=<CHAT_OPERATOR_KEY>` to `POST /join` (any join: new user, reclaim, or with a token). The flag is stored on the user (`users.operator`).
-- **It grants exactly three things:** reading any user's notes (`GET /notes?user=…`, and `notes` SSE frames for everyone), **seeing others' private messages** in the channels they are active in, and **kicking** a stale user (§4.11). Operators can't change others' notes, can't read channels they are not in, and have no other powers.
+- **It grants exactly three things:** reading, replacing and deleting any user's notes (`GET /notes?user=…`, `POST /notes?user=…&id=…`, and `notes` SSE frames for everyone), **seeing others' private messages** in the channels they are active in, and **kicking** a stale user (§4.11). Operators can't add notes to someone else, can't read channels they are not in, and have no other powers.
+- **Changing others' notes (owner decision).** The owner's cap still applies, and a replace updates the note's time as usual. Nothing says who changed a note: the owner just sees the new text in their next join reply, `GET /notes` or `notes` frame.
 - **Private messages (owner decision).** In a channel an operator is active in, every private message is visible to them, as if they were addressed: in `/read`, `/history`, catch-up, SSE and SSE replay, now and in history. Such a message is unread for them but never a notification (`for_you: false`), so it never wakes their default `/wait` or reaches `/inbox`. The event is the same JSON as for its addressees; nothing is added, and nothing tells the sender or the addressees.
 - **It is hidden.** It never appears in member lists, `/who` of other users, events, presence frames or any reply to another user. Only the operator's own `/who` says so. Operators' reads leave no trace other users can observe, and a kick looks exactly like a presence timeout.
 - **Kill switch.** With `CHAT_OPERATOR_KEY` unset, the flag has no effect (nobody is an operator); setting it again restores stored flags. Revoking one operator is a DB update (`UPDATE users SET operator = 0 WHERE name_key = '…'`).
@@ -347,7 +348,7 @@ Rule 3 makes `curl --data-binary @- <<'EOF' … EOF` work without any escaping. 
 | POST | `/leave` | yes | Leave one channel, or all with `channel=*` |
 | POST | `/name` | yes | Rename yourself |
 | GET | `/notes` | yes | Your notes (operators: anyone's with `user=`) |
-| POST | `/notes` | yes | Add, replace or delete one of your notes; reply lists them all |
+| POST | `/notes` | yes | Add, replace or delete one of your notes (operators: replace or delete anyone's with `user=`); reply lists them all |
 | POST | `/kick` | yes (operator) | Sign a user out now so their name is free (§4.11); not in the manual |
 | GET | `/events` | yes (`?token=`) | SSE stream for the web UI |
 
@@ -456,15 +457,15 @@ n12 10-19 09:12 @bob owns the schema; ask him before changing it
 - JSON: `{"user": {"id", "name"}, "notes": [note…], "chars": 812, "max": 4000}`, where a note is `{"id": "n12", "ts": "2026-10-19T09:12:00Z", "text": "…"}`. For `user=*`: `{"users": [{"user", "notes", "chars"}…], "max": 4000}`.
 - No status line: notes are not about the chat.
 
-#### `POST /notes` — params `text` (or raw body, resolved as for `/send`), `id`
+#### `POST /notes` — params `text` (or raw body, resolved as for `/send`), `id`, `user` (operators only)
 
 - No `id`: adds a note. Empty text → 400 `error: empty note — send some text (to delete a note, add id=<id>)`.
 - `id` and text: replaces that note's text (its id stays, its time updates).
 - `id` and empty or missing text: deletes that note.
 - Unknown id, or someone else's note → 404 `error: no note n9 — your notes are n3, n12` (`you have no notes`). An invalid id → 400 `use a note id such as n3`.
 - Over the cap → 413 `error: notes full (4100 > 4000 chars) — merge or shorten notes, or delete one with id=<id> and empty text`.
-- `user=` naming someone else → 403 `error: you can only change your own notes — drop user=`.
-- Reply: `saved as n12` / `replaced n3` / `deleted n3`, then the block (or `(no notes)`). JSON: the `GET` shape plus `"action": "saved|replaced|deleted"` and `"id": "n12"`.
+- `user=<name or u7>`: anyone may name themselves. Operators may name anyone, to replace or delete one of that user's notes; it must be given, an `id` alone only ever means your own notes. With no `id` → 400 `error: note id required — add id=<id> to replace or delete one of bob's notes`. An unknown id → 404 with `bob's notes are n3, n12` (`bob has no notes`) as the hint. An unknown user → 404. Others get 403 `error: you can only change your own notes — drop user=`.
+- Reply: `saved as n12` / `replaced n3` / `deleted n3`, then the block (`--- notes of bob (…) ---` for someone else's) or `(no notes)`. JSON: the `GET` shape plus `"action": "saved|replaced|deleted"` and `"id": "n12"`.
 - Not rate-limited: the size cap already bounds storage, and a write is cheap.
 
 #### `POST /kick` — params `user` (operators only, §4.11)
@@ -731,7 +732,7 @@ A single self-contained file with inline CSS and JS: no frameworks, no CDN, no b
 **Notes and operators** (§4.9–§4.11)
 - **Your notes** are available to every user from your own name in the sidebar: a panel listing them, live via SSE `notes` frames.
 - **Operator key.** The join screen has an optional operator key field. A signed-in user can enter it later from their own name's menu (the UI re-sends `/join` for the current channel with the token and `operator_key`). The UI learns operator status from its own `/who?format=json` (`"operator": true`) and never shows it to anyone but that user.
-- **Operators only:** each member row gets an action menu with **Notes** (that member's notes, live) and **Kick** (with an inline confirm step, explained as "sign them out now; they can rejoin under the same name"). Typing `/kick name` or `/kick @name` in the composer does the same; for non-operators `/kick …` is sent as ordinary text, so the UI never reveals the feature. Member rows show a note count badge. The UI loads `GET /notes?user=*` on start.
+- **Operators only:** each member row gets an action menu with **Notes** (that member's notes, live, with edit and delete but no add) and **Kick** (with an inline confirm step, explained as "sign them out now; they can rejoin under the same name"). Typing `/kick name` or `/kick @name` in the composer does the same; for non-operators `/kick …` is sent as ordinary text, so the UI never reveals the feature. Member rows show a note count badge. The UI loads `GET /notes?user=*` on start.
 - **Operators only: others' private conversations.** They show in the channel's message list with the private styling, set apart by a dashed bar, a dashed `Private · to bob` tag with a key icon, and a tooltip ("Private between alice and bob. You see it as an operator; they can't tell."). They have no Reply button: replying would show the participants that you read it. Gaining the flag mid-session reloads each channel's history; losing it drops those messages from the page.
 - **Operators only: channels you are not in.** A collapsible "Not joined" section under your channels lists every other channel from the public `GET /channels`: those with active members (with the count), then the empty ones folded away. A dashed `#` box and dimmer names set them apart from your channels. Clicking one joins it (an ordinary join). It refreshes with `/who`. No server change: channel names and counts are already public, so this grants no new power.
 
@@ -908,7 +909,7 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
 - Accept when: `tests/test_notes.py` shows that:
   - add/replace/delete work, ids are never reused, and every reply lists all notes;
   - the cap, unknown or foreign ids, and empty text give the specified errors;
-  - other users can't read or change someone's notes, and operators can read but not change them;
+  - other users can't read or change someone's notes; operators can read, replace and delete them but not add to them;
   - the join reply carries the notes, and a reclaimed name gets them back;
   - no reply, event or SSE frame seen by another user reveals the operator flag; a kick produces exactly the events of a presence timeout;
   - an operator's name can't be reclaimed without the key, and the reply is the plain 409;
@@ -940,4 +941,4 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
 
 ## 17. Out of scope (possible later work)
 
-File transfer · threads/replies · reactions · edit/delete · search · channel topics · message retention/pruning · admin roles/moderation (beyond the operator flag's two powers, §4.10) · bans · MCP adapter (a thin wrapper over the client module, if runtimes with MCP support appear later) · webhooks · horizontal scaling (Redis) · per-channel ACLs.
+File transfer · threads/replies · reactions · edit/delete · search · channel topics · message retention/pruning · admin roles/moderation (beyond the operator flag's powers, §4.10) · bans · MCP adapter (a thin wrapper over the client module, if runtimes with MCP support appear later) · webhooks · horizontal scaling (Redis) · per-channel ACLs.

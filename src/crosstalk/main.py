@@ -586,16 +586,20 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
 
     @app.post("/notes")
     async def change_note(request: Request) -> Response:
-        """Add, replace or delete one of your notes; the reply lists them all (§6.3). Text as for /send."""
+        """Add, replace or delete one of your notes; operators: replace or delete anyone's with ``user=``.
+        The reply lists them all (§6.3). Text as for /send."""
         service, hub = service_of(request), hub_of(request)
         user = await authenticate(request)
         params = await parse_params(request, config, raw_text=True)
-        text, note_id = params.text(), params.string("id")
+        text, note_id, of = params.text(), params.string("id"), params.string("user")
         if note_id is None and text is not None and (bare := _bare_id_form(request, params.raw)):
-            note_id, text = bare, None  # ``curl -d id=n3``: a delete, not a note reading "id=n3" (DECISIONS)
-        result = service.change_note(user, text, note_id, params.string("user"))
+            # ``curl -d id=n3``: a delete, not a note reading "id=n3" (DECISIONS)
+            note_id, of, text = bare[0], bare[1] or of, None
+        result = service.change_note(user, text, note_id, of)
         hub.publish_notes(result)
-        return reply(request, lambda: render.notes_change_text(result), lambda: render.notes_json(result))
+        return reply(
+            request, lambda: render.notes_change_text(result, user.id), lambda: render.notes_json(result)
+        )
 
     @app.post("/kick")
     async def kick(request: Request) -> Response:
@@ -677,10 +681,10 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
     return app
 
 
-def _bare_id_form(request: Request, raw: bytes) -> str | None:
-    """The id of a form-labelled body that is exactly ``id=<note id>`` (``curl -d id=n3``), else None.
-    /notes reads bodies as raw text like /send, so without this check it would be saved as a note reading
-    "id=n3"."""
+def _bare_id_form(request: Request, raw: bytes) -> tuple[str, str | None] | None:
+    """``(id, user)`` of a form-labelled body that is exactly ``id=<note id>``, with or without ``user=``
+    (``curl -d id=n3``), else None. /notes reads bodies as raw text like /send, so without this check it
+    would be saved as a note reading "id=n3"."""
     ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if ctype != "application/x-www-form-urlencoded":
         return None
@@ -688,9 +692,10 @@ def _bare_id_form(request: Request, raw: bytes) -> str | None:
         pairs = parse_qsl(raw.decode("utf-8"), keep_blank_values=True)
     except UnicodeDecodeError:
         return None
-    if len(pairs) == 1 and pairs[0][0] == "id" and NOTE_ID_RE.fullmatch(pairs[0][1].strip()):
-        return pairs[0][1]
-    return None
+    fields = dict(pairs)
+    if len(fields) != len(pairs) or "id" not in fields or not fields.keys() <= {"id", "user"}:
+        return None
+    return (fields["id"], fields.get("user")) if NOTE_ID_RE.fullmatch(fields["id"].strip()) else None
 
 
 def signed_in(service: Service, request: Request) -> bool:

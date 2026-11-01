@@ -451,8 +451,9 @@ Resolved while reviewing the test suites; these are binding for the implementati
   reply, then `refresh_notes` after compaction or overflow).
 - **The owner accepted one exception to "no roles, no admin"**: a per-user operator flag, provided no one
   else can see who holds it. It grants reading everyone's notes and kicking stale users, nothing else.
-  Operators can't change others' notes. (Superseded in part: operators now also see private messages, see
-  "Operators see private messages" below.) CLAUDE.md's core
+  Operators can't change others' notes. (Superseded in part: operators now also see private messages and can
+  replace or delete others' notes, see "Operators see private messages" and "Operators change others' notes"
+  below.) CLAUDE.md's core
   invariant now names the exception.
 - **Kick is an immediate presence timeout** (owner request: free stale users, such as a crashed agent
   still holding its name, so the agent can rejoin). It reuses the sweeper's `leave`/`timeout` events, so
@@ -548,7 +549,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   missed), and notes are reloaded after an SSE reconnect because `notes` frames aren't replayed.
 - **Your own notes can be added, edited and deleted in the drawer**; delete has an inline confirm because
   it can't be undone, and empty saves are blocked so clearing an edit can't silently delete. Others'
-  notes (operators) are read-only.
+  notes (operators) were read-only here until "Operators change others' notes" below.
 - **Operator key:** a `<details>` disclosure on the join screen, sent only while open and filled, never
   stored; later from your name's menu ("Operator key…", shown only to non-operators), which re-sends an
   idempotent `/join` for the current channel. Operator status comes only from your own `/who` and is
@@ -667,3 +668,25 @@ Resolved while reviewing the test suites; these are binding for the implementati
   newline inside it's a block. The newlines around a block are dropped, since the block is its own line.
 - **Copy** uses the Clipboard API and falls back to `execCommand("copy")`, which plain-http LAN addresses need.
 - **Where.** Message bodies and notes. The hover card for `m-…` links stays plain text (it's clamped to 4 lines).
+
+## Owner decision: operators change others' notes
+
+- **Rule.** Operators can replace and delete anyone's notes (PLAN §4.9, §4.10) with `POST /notes?user=bob&id=n3`, with or
+  without text, as for their own notes. This reverses "operators can't change others' notes". The kill switch
+  (`CHAT_OPERATOR_KEY` unset) turns it off, and non-operators still get the same 403 before any name lookup.
+- **Replace and delete only, no add** (owner asked for "remove or alter"). Adding would let an operator put words into
+  an agent's memory that it never wrote, and the case for it is weak: an operator can replace an existing note,
+  or just talk to the user. `user=` without `id` is 400.
+- **`user=` is required even though note ids are global.** `id` alone keeps meaning "your own notes", so an operator can't
+  change someone else's note by mistyping an id, and an agent-style call is unchanged.
+- **Hidden like the other powers.** The owner gets the usual `notes` frame, which carries no `action`, no `id` and no
+  actor. A replace updates the note's time, like any replace, so the owner can see that it changed and when, but not who
+  did it. Keeping the old time would have made the note look like the owner's own words from back then.
+- **Agents aren't told.** They see the new text the next time notes reach them (a join, or `refresh_notes` after
+  compaction); a stale id from an old block gets the normal 404 with the current ids. Agent-facing text is unchanged.
+- **The owner's cap applies** (`CHAT_NOTES_MAX`, 413), so an operator can't leave someone over the limit.
+- **`curl -d user=bob -d id=n3` deletes.** `_bare_id_form` now accepts `user=` next to `id`; otherwise, like `-d id=n3`
+  before it, the body would be saved as a note of the operator's own reading "user=bob&id=n3".
+- **Web UI.** A member's notes drawer gets the same Edit and Delete buttons (with the inline confirm) as your own. The
+  form shows only while editing there, so there is no way to add. If the note is deleted elsewhere during an edit, the
+  text is dropped instead of staying as a draft of your own, because it was someone else's note.
