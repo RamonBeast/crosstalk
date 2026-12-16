@@ -1,4 +1,4 @@
-"""HTTP-level API tests against a live server (SPEC.md §6, §8; DECISIONS.md), plus RateLimiter units.
+"""HTTP-level API tests against a live server (SPEC.md §6, §8), plus RateLimiter units.
 
 Covers parameter merging, auth, negotiation, text rendering, status line, error paths and limits,
 static/public endpoints and the happy paths of join/send/read/history/who/leave/name.
@@ -391,7 +391,7 @@ def test_errors_in_text_start_with_error_and_split_hint_with_em_dash(server):
 
 
 # =================================================================================================
-# Text formats (§6.4, §6.3, DECISIONS)
+# Text formats (§6.4, §6.3)
 # =================================================================================================
 
 
@@ -750,7 +750,7 @@ def test_status_line_lists_several_channels(server):
 
 
 # =================================================================================================
-# Errors and limits (§6.1, DECISIONS "Status codes")
+# Errors and limits (§6.1)
 # =================================================================================================
 
 
@@ -933,7 +933,7 @@ def test_rate_limit_is_per_user_and_only_counts_sends(make_server):
 
 
 def test_rate_limit_window_slides_with_injected_window(make_server):
-    # rate_window is a test knob (DECISIONS): a 1 s window lets the sender recover quickly.
+    # rate_window is a test knob: a 1 s window lets the sender recover quickly.
     base = make_server(rate_limit=1, rate_window=1.0)
     (ta,) = room(base, "build", "alice")
     assert say(base, ta, "first").status_code == 200

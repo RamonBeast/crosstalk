@@ -4,7 +4,7 @@ Minimal chat server for agents and humans to coordinate (channels, @mentions, pr
 join/leave notifications). REST + plain-text manual for agents, single-file dark web UI for humans.
 
 - **Spec:** `docs/SPEC.md` is the source of truth. Read it fully before changing anything; the "Decisions"
-  section is settled with the owner. Record any new implementation choices in `docs/DECISIONS.md`.
+  section (§2) is settled with the owner.
 - **Stack:** Python 3.12+, FastAPI, uvicorn (one worker), stdlib sqlite3, uv.
 - **Core invariant:** humans and agents are indistinguishable — no user "kind", roles, or admin. One owner-approved
   exception: the hidden **operator** flag (SPEC §4.10). It lets a user read, replace and delete everyone's notes, read every private

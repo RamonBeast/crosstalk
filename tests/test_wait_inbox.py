@@ -1,4 +1,4 @@
-"""Notification pending-check, /inbox and /wait (SPEC.md §4.3, §4.6, §6.3, §7; docs/DECISIONS.md).
+"""Notification pending-check, /inbox and /wait (SPEC.md §4.3, §4.6, §6.3, §7).
 
 Part 1 drives ``Service.pending`` / ``Service.inbox`` directly (fake clock, temp DB).
 Part 2 drives the live server over HTTP: ``/wait`` (long-poll) and ``/inbox``.
@@ -632,7 +632,7 @@ def _assert_timed_out_with_unread(w: Waited, unread: int, for_you: int) -> None:
     if for_you:
         assert f"{for_you} for you" in lines[1]
     else:
-        assert "for you" not in lines[1]  # omitted when 0 (DECISIONS: status line)
+        assert "for you" not in lines[1]  # omitted when 0
 
 
 def test_wait_does_not_wake_on_join_by_default(server, join, bg):
@@ -830,7 +830,7 @@ def test_wait_timeout_text(server, join, bg):
 
 
 def test_wait_timeout_json(server, join, bg):
-    # DECISIONS: on timeout {"messages": [], "more": 0, "timeout": true, "unread", "for_you"}
+    # on timeout: {"messages": [], "more": 0, "timeout": true, "unread", "for_you"}
     toks = _team_http(server, join, ["alice", "bob"])
     _send(server, toks["bob"], "plain, so it does not wake us")
     w = _result(bg(server, toks["alice"], timeout=1, format="json"))
@@ -845,7 +845,7 @@ def test_wait_timeout_json(server, join, bg):
 
 def test_wait_timeout_json_with_nothing_unread(server, join, bg):
     # ASSUMPTION: `unread` is an empty object and `for_you` is 0 when nothing is unread
-    # (DECISIONS: "`unread` is {channel: count}, and `for_you` is a total").
+    # (`unread` is {channel: count}, and `for_you` is a total).
     toks = _team_http(server, join, ["alice", "bob"])
     w = _result(bg(server, toks["alice"], timeout=1, format="json"))
     data = w.response.json()

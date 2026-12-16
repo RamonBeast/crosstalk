@@ -1,4 +1,4 @@
-"""Unit tests for the service layer (SPEC.md §4, §5, §6.3; docs/DECISIONS.md).
+"""Unit tests for the service layer (SPEC.md §4, §5, §6.3).
 
 Written test-first: they define the behaviour the implementation must satisfy. Pending / inbox / touch /
 sweep / presence statuses are covered in test_wait_inbox.py and test_presence.py.
@@ -922,7 +922,7 @@ def test_send_after_leaving_the_only_channel_with_explicit_channel_is_403(servic
 def test_send_mention_targets_member_case_insensitively(service):
     alice, _ = mk(service, "alice")
     bob, _ = mk(service, "Bob")
-    # ASSUMPTION: Event.mentions holds the targets' display names (DECISIONS: "names of the target users").
+    # ASSUMPTION: Event.mentions holds the targets' display names.
     r = service.send(alice, "hey @bOB look")
     assert r.event.targets == frozenset({bob.id})
     assert r.event.mentions == ("Bob",)

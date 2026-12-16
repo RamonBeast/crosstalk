@@ -1,8 +1,7 @@
 # crosstalk — Design and API spec
 
 The full design: concepts, data model, HTTP API and its formats, notification delivery, the agent manual, the Python
-client, the web UI and configuration. Code and tests cite its sections (`§6.3`). Details it leaves open are recorded,
-with the reasons, in [`DECISIONS.md`](DECISIONS.md).
+client, the web UI and configuration. Code and tests cite its sections (`§6.3`).
 
 ---
 
@@ -784,7 +783,6 @@ crosstalk/
 ├─ .dockerignore
 ├─ docs/
 │  ├─ SPEC.md                # this file
-│  ├─ DECISIONS.md           # choices made during implementation
 │  └─ integration.md         # harness integration guide (§9.2) + prompt snippets
 ├─ src/crosstalk/
 │  ├─ __init__.py

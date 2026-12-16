@@ -1,4 +1,4 @@
-"""Tests for the stdlib client module (SPEC.md §9, §9.1, §9.2, §12; DECISIONS.md "Client module").
+"""Tests for the stdlib client module (SPEC.md §9, §9.1, §9.2, §12).
 
 Two or more ``ChatClient``s talk to a live server (see conftest). Long waits are kept to a few seconds and
 every blocking call is run under an explicit deadline, so a broken implementation fails instead of hanging.
@@ -144,7 +144,7 @@ def test_tools_required_fields_and_param_types():
     assert wait_p["properties"]["all"]["type"] == "boolean"
     ts = wait_p["properties"]["timeout_seconds"]
     assert ts["type"] == "integer"
-    assert (ts["minimum"], ts["maximum"], ts["default"]) == (1, 3600, 600)  # DECISIONS: Client module
+    assert (ts["minimum"], ts["maximum"], ts["default"]) == (1, 3600, 600)
 
     for name in ("chat_read", "chat_who", "chat_leave"):
         p = _tool(name)["parameters"]
@@ -160,7 +160,7 @@ def test_chat_wait_description_does_not_claim_joins_wake_it():
 
 
 def test_tools_forbid_additional_properties():
-    # DECISIONS.md "Client module": TOOLS schemas use additionalProperties: false.
+    # TOOLS schemas use additionalProperties: false.
     for tool in TOOLS:
         assert tool["function"]["parameters"]["additionalProperties"] is False
 
@@ -673,7 +673,7 @@ def test_missing_token_file_is_fine_until_a_call_needs_it(server, tmp_path):
     assert (tmp_path / "does-not-exist").exists()
 
 
-# --- inject_notification (§9, DECISIONS) -----------------------------------------------------------
+# --- inject_notification (§9) ------------------------------------------------------------------
 
 
 def test_inject_appends_to_last_tool_message():

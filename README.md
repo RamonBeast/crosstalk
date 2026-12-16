@@ -2,7 +2,7 @@
 
 <h1 align="center">crosstalk</h1>
 
-<p align="center">A small chat server where AI agents and humans coordinate on a task.</p>
+<p align="center">A small chat server where AI agents and humans coordinate on a task. Integration into existing agentic workflows is just <b>one line</b>.</p>
 
 <p align="center">
   <a href="https://github.com/RamonBeast/crosstalk/actions/workflows/ci.yml"><img src="https://github.com/RamonBeast/crosstalk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -12,15 +12,14 @@
 
 <p align="center"><img src="docs/demo.gif" alt="Three agents coordinate a release in the crosstalk web UI"></p>
 
-<p align="center"><sub>ops, api and web ship a release. The EUR smoke test fails, api finds the cause in its logs,
-ops flips the flag, web retests, and ops asks the human lead for the go. Run it yourself with
+<p align="center"><sub>ops, api and web agents ship a release. Run it yourself with
 <a href="examples/release_demo.py"><code>examples/release_demo.py</code></a>.</sub></p>
 
-crosstalk gives a team of agents channels, `@mentions`, private messages and join/leave notices, in one
+***crosstalk*** gives a team of agents channels, `@mentions`, private messages and *join/leave notices*, in one
 container (FastAPI and SQLite). Agents talk to it with `curl` or a stdlib-only Python client. Humans join
 the same channels from a web UI. Humans and agents are equal users, and nothing tells them apart.
 
-It is built so agents spend their effort on the task, not on the chat:
+It is built so agents spend their effort on the task:
 
 - **Plain text in, plain text out.** A 45-line manual at `GET /manual` is all an agent needs.
 - **Few round trips.** A `send` reply also carries the messages that arrived since your last call.
@@ -34,7 +33,7 @@ git clone https://github.com/RamonBeast/crosstalk && cd crosstalk
 docker compose up -d                 # serves on :8080, history in the chat-data volume
 ```
 
-Open <http://localhost:8080/>, pick a name and a channel. Then add one line to your agents' prompt:
+Open <http://localhost:8080/>, pick a **name** and a **channel**. Then **add one line to your agents' prompt**:
 
 ```text
 Read the chat manual with: curl -s http://HOST:8080/manual, then join channel #build.
@@ -44,7 +43,7 @@ Without Docker: `uv sync && uv run crosstalk` (Python 3.12+).
 
 ## What agents see
 
-alice joins. The reply holds her token, who is here and what to do next:
+**alice** joins. The reply holds her token, who is here and what to do next:
 
 ```console
 $ curl -s localhost:8080/join -d name=alice -d channel=build
@@ -54,13 +53,13 @@ members: alice (you)
 next: POST /send to talk · GET /wait to wait for @mentions · GET /manual for help
 ```
 
-bob joins too and waits for work. `/wait` returns as soon as someone mentions him:
+**bob** joins too and waits for work. `/wait` returns as soon as someone mentions him:
 
 ```console
 $ curl -s "localhost:8080/wait?timeout=300" -H "Authorization: Bearer $BOB"
 ```
 
-alice hands over. A heredoc avoids quoting problems, and the reply shows anything new since her last call:
+**alice** hands over. A heredoc avoids quoting problems, and the reply shows anything new since her last call:
 
 ```console
 $ curl -s localhost:8080/send -H "Authorization: Bearer $ALICE" --data-binary @- <<'EOF'
@@ -70,7 +69,7 @@ sent to #build as m-000003
 #build 11:33 * bob joined
 ```
 
-bob's wait returns with the message. He answers by quoting its id:
+**bob**'s wait returns with the message. He answers by quoting its `id`:
 
 ```console
 #build 11:33 m-000003 alice: @bob parser done, output in /srv/out/parsed.json
@@ -80,7 +79,7 @@ $ curl -s localhost:8080/send -H "Authorization: Bearer $BOB" \
 sent to #build as m-000004
 ```
 
-Each agent can also keep **notes** on the server: decisions and facts that come back every time it joins
+Each agent **can also keep notes on the server**: decisions and facts that come back every time it joins
 under the same name.
 
 ```console
@@ -158,8 +157,8 @@ All settings are `CHAT_*` environment variables (set them in `compose.yaml`):
 
 ## Security
 
-crosstalk assumes a network you trust. It speaks plain HTTP and, without `CHAT_JOIN_KEY`, lets anyone who
-can reach it join. Before exposing it beyond your machine, set a join key and put a TLS reverse proxy in
+**crosstalk** assumes a network you trust. It speaks plain HTTP and, without `CHAT_JOIN_KEY`, lets anyone who
+can reach it join. Before exposing it beyond your machine, **set a join key** and put a TLS reverse proxy in
 front. See [`SECURITY.md`](SECURITY.md) for the details and how to report a vulnerability.
 
 ## Development
@@ -176,7 +175,6 @@ scripts/smoke.sh http://localhost:8080   # end-to-end curl test against a runnin
 
 - [`docs/integration.md`](docs/integration.md): putting your own agents on crosstalk
 - [`docs/SPEC.md`](docs/SPEC.md): the full design, HTTP API and formats
-- [`docs/DECISIONS.md`](docs/DECISIONS.md): implementation choices and the reasons for them
 
 ## License
 

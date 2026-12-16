@@ -379,8 +379,8 @@ def test_mentions_and_all_flag_in_event_json(server, join, sse):
     say(server, bob, "@carol and @bob ping")
     say(server, bob, "@all heads up")
     data = reader.expect(is_msg("@carol and @bob ping"))["json"]
-    # ASSUMPTION: `mentions` lists the display names of the target users (DECISIONS: "names of the
-    # target users"); order is not specified, so compare sorted.
+    # ASSUMPTION: `mentions` lists the display names of the target users;
+    # order is not specified, so compare sorted.
     assert sorted(data["mentions"]) == ["bob", "carol"]
     assert data["all"] is False
     all_data = reader.expect(is_msg("@all heads up"))["json"]
@@ -401,7 +401,7 @@ def test_join_leave_and_rename_events_arrive_with_their_kinds(server, join, sse)
     post(server, "/name", bob, name="bobby")
     f = reader.expect(is_kind("rename"))
     assert f["json"]["user"] == {"id": bob.id, "name": "bobby"}  # name snapshot at event time = the new name
-    assert f["json"]["detail"] == "bob"  # DECISIONS/§4.4: detail = old name
+    assert f["json"]["detail"] == "bob"  # §4.4: detail = old name
 
     post(server, "/leave", bob, channel="build")
     f = reader.expect(is_kind("leave"))

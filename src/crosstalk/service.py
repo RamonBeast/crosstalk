@@ -53,8 +53,8 @@ USER_REF_RE = re.compile(r"u([0-9]{1,18})")
 READ_LIMIT_DEFAULT = 100  # §6.3 /read
 HISTORY_LIMIT_DEFAULT = 50  # §6.3 /history
 LIMIT_MAX = 500  # §6.3 /read, /history
-INBOX_LIMIT = 100  # DECISIONS.md: cap on notifications returned by one /inbox call
-IDLE_AFTER = 60.0  # DECISIONS.md: seconds without a request before a member shows as idle
+INBOX_LIMIT = 100  # cap on notifications returned by one /inbox call
+IDLE_AFTER = 60.0  # seconds without a request before a member shows as idle
 
 _NAME_RULE = "use 1-24 letters, digits, - or _, starting with a letter or digit"
 _CHANNEL_RULE = "use 1-32 lowercase letters, digits, - or _, starting with a letter or digit"
@@ -79,7 +79,7 @@ class ChatError(Exception):
     Rendered as text ``error: <message> — <hint>`` (just ``error: <message>`` when hint is None),
     or JSON ``{"error": message, "hint": hint}``.
 
-    Status codes used by the service (see docs/DECISIONS.md for the full list):
+    Status codes used by the service:
     400 invalid input / ambiguous channel / private-message rules / empty text,
     401 missing or unknown token, 403 wrong join or operator key, not an active member of the named
     channel, or someone else's notes / kick without the operator flag, 404 unknown note or user,
@@ -1174,7 +1174,7 @@ class Service:
         return members
 
     def _status(self, user_id: int, last_seen_at: str, now: datetime) -> tuple[Status, int | None]:
-        """Presence status and idle minutes (DECISIONS precedence: waiting, online, idle, active)."""
+        """Presence status and idle minutes (precedence: waiting, online, idle, active)."""
         if self.presence.is_waiting(user_id):
             return "waiting", None
         if self.presence.is_online(user_id):

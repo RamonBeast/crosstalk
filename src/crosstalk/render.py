@@ -4,7 +4,7 @@ Text functions return the full response body WITHOUT a trailing newline (the HTT
 except for an empty /inbox body). Text functions that print event lines take ``now`` so they can pick
 the time format (§6.4 "Older events"). JSON functions return plain dicts ready for ``json.dumps``.
 
-JSON shapes (DECISIONS.md "JSON response shapes"):
+JSON shapes:
 
 - event: §6.5 exactly — ``{"seq","msg_id","channel","ts","kind","user":{"id","name"},"text","detail",
   "mentions","all","private","for_you"}``; ``ts`` is ``YYYY-MM-DDTHH:MM:SSZ`` (seconds precision);

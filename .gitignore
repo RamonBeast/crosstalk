@@ -39,5 +39,8 @@ CLAUDE.md
 .claude/settings.local.json
 .claude/hooks/
 
+# Implementation notes, kept locally only
+docs/DECISIONS.md
+
 # Browser automation output
 .playwright-mcp/

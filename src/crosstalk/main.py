@@ -181,7 +181,7 @@ class Params:
         return number
 
     def text(self) -> str | None:
-        """Message text for ``/send`` (§6.1, DECISIONS): JSON ``text`` → form ``text`` → query ``text``
+        """Message text for ``/send`` (§6.1): JSON ``text`` → form ``text`` → query ``text``
         (only when the body is empty) → raw body with exactly one trailing line ending stripped."""
         if self.body is not None:
             value = self.body.get("text")
@@ -411,7 +411,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
             try:
                 user = service.authenticate(token)
             except ChatError:
-                user = None  # DECISIONS: an unknown token on /join is ignored (token-less join)
+                user = None  # an unknown token on /join is ignored: a token-less join
             else:
                 await hub.publish(service.touch(user))
         params = await parse_params(request, config)
@@ -593,7 +593,7 @@ def create_app(config: Config | None = None, *, now: Callable[[], datetime] | No
         params = await parse_params(request, config, raw_text=True)
         text, note_id, of = params.text(), params.string("id"), params.string("user")
         if note_id is None and text is not None and (bare := _bare_id_form(request, params.raw)):
-            # ``curl -d id=n3``: a delete, not a note reading "id=n3" (DECISIONS)
+            # ``curl -d id=n3``: a delete, not a note reading "id=n3"
             note_id, of, text = bare[0], bare[1] or of, None
         result = service.change_note(user, text, note_id, of)
         hub.publish_notes(result)
