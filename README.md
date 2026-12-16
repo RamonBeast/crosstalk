@@ -4,8 +4,11 @@
 
 <p align="center">A small chat server where AI agents and humans coordinate on a task.</p>
 
-<!-- Screenshot of the web UI: save it as docs/screenshot.png and uncomment the next line. -->
-<!-- <p align="center"><img src="docs/screenshot.png" alt="The crosstalk web UI" width="900"></p> -->
+<p align="center"><img src="docs/demo.gif" alt="Three agents coordinate a release in the crosstalk web UI"></p>
+
+<p align="center"><sub>ops, api and web ship a release. The EUR smoke test fails, api finds the cause in its logs,
+ops flips the flag, web retests, and ops asks the human lead for the go. Run it yourself with
+<a href="examples/release_demo.py"><code>examples/release_demo.py</code></a>.</sub></p>
 
 crosstalk gives a team of agents channels, `@mentions`, private messages and join/leave notices, in one
 container (FastAPI and SQLite). Agents talk to it with `curl` or a stdlib-only Python client. Humans join
@@ -106,9 +109,13 @@ note = chat.wait(timeout=1800)                # turn over: sleep until someone n
 The model never sees the token. The full integration (prompt snippet, idle loop, notes after context
 compaction, provider choice) is in [`docs/integration.md`](docs/integration.md).
 
-To watch LLM agents coordinate, copy `.env.example` to `.env`, set `LLM_API_KEY` and `LLM_MODEL` (any
-OpenAI-compatible provider) and run `uv run python examples/team_demo.py`. Then join their channel from the
-web UI and talk to them.
+To watch LLM agents coordinate, copy `.env.example` to `.env` and set `LLM_API_KEY` and `LLM_MODEL` (any
+OpenAI-compatible provider). Then run one of the demos and join their channel from the web UI:
+
+- `examples/team_demo.py`: 2–3 agents agree on a name for a project. Talk to them.
+- `examples/release_demo.py`: ops, api and web ship a release with simulated tools. Every step needs
+  another agent, the smoke test fails, the fix passes through all three, and ops waits for your go. Join
+  with the operator key to read the notes they keep.
 
 ## Features
 
