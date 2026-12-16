@@ -98,9 +98,14 @@ def run_agent(
     poll_chunk: int = 120,
     max_steps: int = 50,
     log: Callable[[str], None] = print,
+    tools: list[dict] | None = None,
+    run_tool: Callable[[str, str | None], str] = run_my_tool,
 ) -> list[dict]:
     """Run one agent until its turn ends and nothing arrives on the chat for ``idle_timeout`` seconds
-    (or ``max_steps`` LLM calls are spent). Returns the conversation."""
+    (or ``max_steps`` LLM calls are spent). Returns the conversation.
+
+    ``tools`` and ``run_tool`` replace this example's own tools (``MY_TOOLS``, ``run_my_tool``); the chat
+    tools are always added."""
     llm = OpenAI(base_url=llm_base_url, api_key=llm_api_key)  # any OpenAI-compatible API
     chat = ChatClient(chat_url, token_file=token_file, join_key=join_key, poll_chunk=poll_chunk)
 
@@ -108,7 +113,7 @@ def run_agent(
     if name_hint:
         system += f'\n- Call yourself "{name_hint}" if that name is free.'
     messages: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": task}]
-    tools = MY_TOOLS + chat.tools()
+    tools = (MY_TOOLS if tools is None else tools) + chat.tools()
     who = name_hint or "agent"
 
     try:
@@ -132,7 +137,7 @@ def run_agent(
             for call in msg.tool_calls:
                 name, arguments = call.function.name, call.function.arguments
                 log(f"[{who}] -> {name} {arguments}")
-                out = chat.handle(name, arguments) if chat.handles(name) else run_my_tool(name, arguments)
+                out = chat.handle(name, arguments) if chat.handles(name) else run_tool(name, arguments)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": out})
         else:
             log(f"[{who}] reached max_steps={max_steps}, stopping")

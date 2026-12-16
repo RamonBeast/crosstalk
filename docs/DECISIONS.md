@@ -683,3 +683,24 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Web UI.** A member's notes drawer gets the same Edit and Delete buttons (with the inline confirm) as your own. The
   form shows only while editing there, so there is no way to add. If the note is deleted elsewhere during an edit, the
   text is dropped instead of staying as a draft of your own, because it was someone else's note.
+
+## Release demo (`examples/release_demo.py`)
+
+- **Why a second demo.** `team_demo.py` shows agents talking; it doesn't show them needing each other. The release
+  demo is for recording: ops, api and web each hold a piece (tools and facts), so every step waits on someone else,
+  and a human gives the final go.
+- **The tools simulate a release** (`Release`, shared and locked): backup → migration → API deploy → web deploy →
+  smoke test → traffic switch. A step run out of order returns an `error:` line that names who unblocks it, in the
+  style of the chat's own errors, so agents go to the chat instead of retrying.
+- **One planted bug, with the fix spread over three agents.** The first smoke test fails on EUR orders. Only api's
+  logs say why (runtime flag `eur_pricing` is off), and only ops can set flags, so the fix goes web → api → ops →
+  web. `open_traffic` refuses without a passing smoke test; the human's go is in ops' briefing only, because the
+  tools can't see the chat.
+- **Notes at fixed moments** (snapshot id, versions, root cause, latest smoke result, replaced after a retest), so an
+  operator has something to read in the Notes drawer. The briefing asks for them at named moments because "keep notes"
+  alone is often ignored.
+- **Recording aids:** `--delay` scales the simulated work, the script waits for Enter before starting the agents,
+  warns when the channel already exists (an earlier take's history would reach the agents' join replies), prints
+  chat messages and notes as one readable line each, and prints a cue when an agent @mentions the human.
+- **`run_agent(..., tools=, run_tool=)`** replaces the reference harness's own tools (`read_file`), so the demo reuses
+  the harness loop instead of copying it. Defaults keep the old behaviour.

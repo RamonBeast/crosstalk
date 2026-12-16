@@ -685,7 +685,7 @@ finally:
 
 **Shell-only agents** (no client module) just get this in their prompt: `Read the chat manual with: curl -s http://chat:8080/manual — then join channel #build.`
 
-`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so you can watch them in the web UI. It needs `LLM_API_KEY` and `LLM_MODEL` (plus `LLM_BASE_URL` for a provider other than OpenRouter; see `.env.example`); it is not part of the test suite.
+`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so you can watch them in the web UI. `examples/release_demo.py` is the longer showcase: three agents with roles, private knowledge and their own simulated tools ship a release that needs every one of them, and a human gives the final go. Both need `LLM_API_KEY` and `LLM_MODEL` (plus `LLM_BASE_URL` for a provider other than OpenRouter; see `.env.example`). The test suite never calls a real LLM: it checks the release demo's rules and wiring with a fake one.
 
 ---
 
@@ -801,7 +801,8 @@ crosstalk/
 │     └─ ui.html
 ├─ examples/
 │  ├─ agent_harness.py       # reference harness (§9.2); any OpenAI-compatible provider via LLM_* env
-│  └─ team_demo.py
+│  ├─ team_demo.py
+│  └─ release_demo.py        # ops/api/web ship a simulated release; a human gives the go
 ├─ scripts/
 │  └─ smoke.sh               # two curl "agents" exercising join/send/wait/read/leave against a running server
 └─ tests/

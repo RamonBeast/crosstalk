@@ -8,6 +8,7 @@ live chat server, next to a plain httpx user ``human``.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
 import time
@@ -303,3 +304,174 @@ def test_main_rejects_a_placeholder_model(harness, monkeypatch, tmp_path, capsys
 
     assert harness.main(["--task", "x"]) != 0
     assert "LLM_MODEL" in capsys.readouterr().err
+
+
+def test_harness_runs_custom_tools_instead_of_its_own(harness, make_fake, make_server):
+    chat_url = make_server()
+    ran: list[tuple[str, dict]] = []
+
+    def run_tool(name: str, arguments: str | None) -> str:
+        ran.append((name, json.loads(arguments or "{}")))
+        return "deployed to prod"
+
+    deploy = {
+        "type": "function",
+        "function": {
+            "name": "deploy",
+            "description": "Deploy.",
+            "parameters": {"type": "object", "properties": {"env": {"type": "string"}}, "required": ["env"]},
+        },
+    }
+    fake = make_fake([tool_call("deploy", {"env": "prod"}), final("Done.")])
+
+    bounded(
+        lambda: harness.run_agent(
+            "Deploy.",
+            model="test-model",
+            llm_base_url=fake.base_url,
+            llm_api_key="test-key-not-real",
+            chat_url=chat_url,
+            idle_timeout=0.1,
+            poll_chunk=1,
+            log=lambda *_: None,
+            tools=[deploy],
+            run_tool=run_tool,
+        )
+    )
+
+    assert ran == [("deploy", {"env": "prod"})]
+    names = tool_names(fake.requests[0])
+    assert "deploy" in names and "read_file" not in names and names >= CHAT_TOOLS
+    result = fake.requests[1]["body"]["messages"][-1]
+    assert result["role"] == "tool" and result["content"] == "deployed to prod"
+
+
+# --- examples/release_demo.py --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def demo():
+    sys.path.insert(0, str(EXAMPLES))
+    try:
+        import release_demo
+
+        yield release_demo
+    finally:
+        sys.path.remove(str(EXAMPLES))
+
+
+def test_release_demo_steps_need_each_other(demo):
+    r = demo.Release(delay=0)
+    # nothing can start out of order, and every refusal names who unblocks it
+    assert r.migrate_db().startswith("error:") and "ask ops" in r.migrate_db()
+    assert r.deploy_api().startswith("error:") and "migrate_db" in r.deploy_api()
+    assert r.deploy_web().startswith("error:") and "wait for api" in r.deploy_web()
+    assert r.smoke_test().startswith("error:")
+    assert r.open_traffic().startswith("error:") and "ask web" in r.open_traffic()
+
+    assert "snap-0412" in r.backup_db()
+    assert r.migrate_db().startswith("migration 0042_add_currency applied")
+    assert "already applied" in r.migrate_db()
+    assert r.deploy_api() == "api 2.4.0 live on 3/3 pods (/v2/orders enabled)"
+    assert "no errors" in r.read_logs()
+    assert r.deploy_web().startswith("web 5.1.0 deployed")
+
+    # the planted bug: EUR fails until ops flips the flag that only api's logs name
+    assert r.smoke_test().startswith("FAIL 1/2")
+    assert r.open_traffic().startswith("error:")
+    logs = r.read_logs()
+    assert "eur_pricing=off" in logs and "owned by ops" in logs
+    assert r.set_flag("eur", True).startswith("error: unknown flag 'eur' (flags: eur_pricing)")
+    assert r.set_flag("eur_pricing", True) == "flag eur_pricing is now on on 3/3 api pods"
+    assert "no errors" in r.read_logs()
+    assert r.smoke_test().startswith("PASS 2/2")
+
+    assert r.open_traffic().startswith("traffic switched") and r.live
+
+
+def test_release_demo_tool_runner(demo):
+    r = demo.Release(delay=0)
+    logged: list[str] = []
+    ops = demo.tool_runner(r, "ops", logged.append)
+
+    assert ops("deploy_api", "{}").startswith("error: deploy_api is not one of your tools (backup_db,")
+    assert ops("set_flag", "{oops").startswith("error: arguments are not valid JSON")
+    assert "now on" in ops("set_flag", '{"name": "eur_pricing", "on": "true"}') and r.flags["eur_pricing"]
+    assert "now off" in ops("set_flag", '{"name": "eur_pricing", "on": false}') and not r.flags["eur_pricing"]
+    assert "snap-0412" in ops("backup_db", None)
+    assert logged[-1] == "[ops] <- backup done: snap-0412 (orders DB, 2.1 GB, 41 s)"
+
+    for tools in demo.TOOLS.values():  # every tool is a strict function schema backed by a Release method
+        for t in tools:
+            fn = t["function"]
+            assert t["type"] == "function" and fn["description"]
+            assert fn["parameters"]["additionalProperties"] is False
+            assert callable(getattr(r, fn["name"]))
+
+
+def test_release_demo_console(demo):
+    def call(who: str, tool: str, **args) -> str:
+        return f"[{who}] -> {tool} " + json.dumps(args)
+
+    lines = demo.console_lines
+    assert lines(call("api", "chat_send", text="@web api 2.4.0 live"), "lead") == [
+        "[api] -> chat: @web api 2.4.0 live"
+    ]
+    assert lines(call("api", "note", text="root cause: eur_pricing off"), "lead") == [
+        "[api] -> note: root cause: eur_pricing off"
+    ]
+    assert lines(call("web", "note", text="PASS 2/2", id="n4"), "lead") == ["[web] -> note n4: PASS 2/2"]
+
+    ask = lines(call("ops", "chat_send", text="@lead smoke 2/2 green, ready to switch traffic. Go?"), "lead")
+    assert ask[1].startswith(">>> ops is talking to you, @lead.") and '"@ops go"' in ask[1]
+    assert len(lines(call("web", "chat_send", text="@leader hi"), "lead")) == 1  # @leader is someone else
+    assert lines("[ops] <- traffic switched: 100%", "lead")[-1].startswith(">>> checkout v2 is live")
+    assert lines("[web] -> smoke_test {}", "lead") == ["[web] -> smoke_test {}"]
+
+
+def test_release_demo_main_briefs_each_role(
+    demo, make_fake, make_server, join, monkeypatch, tmp_path, capsys
+):
+    chat_url = make_server()
+    join(chat_url, "earlier", "release")  # an earlier take left #release behind
+    fake = make_fake([])  # every reply is a final message, so each agent stops after one LLM call
+    monkeypatch.chdir(tmp_path)
+    for key, value in {
+        "LLM_API_KEY": "test-key-not-real",
+        "LLM_MODEL": "test-model",
+        "LLM_BASE_URL": fake.base_url,
+        "CHAT_URL": chat_url,
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    code = bounded(
+        lambda: demo.main(["--no-prompt", "--delay", "0", "--idle-timeout", "1", "--human", "maya"])
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "join #release as maya" in out and "already exists" in out and "CHAT_OPERATOR_KEY" in out
+    by_role = {}
+    for req in fake.requests:
+        messages = req["body"]["messages"]
+        by_role[re.search(r'Call yourself "(\w+)"', messages[0]["content"]).group(1)] = req
+    assert sorted(by_role) == ["api", "ops", "web"]
+    for role, req in by_role.items():
+        own = {t["function"]["name"] for t in demo.TOOLS[role]}
+        assert tool_names(req) == own | CHAT_TOOLS | {"note"}  # its own tools only, plus the chat's
+        task = req["body"]["messages"][1]["content"]
+        assert task.startswith("Release night") and "#release" in task and "@maya" in task
+        assert f"You are {role}:" in task and "note" in task
+
+
+def test_release_demo_main_rejects_bad_setups(demo, monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("CHAT_URL", "http://127.0.0.1:9")  # nothing listens there
+
+    assert demo.main(["--no-prompt"]) == 2
+    assert "no crosstalk server at http://127.0.0.1:9" in capsys.readouterr().err
+    for human in ("ops", "two words"):
+        assert demo.main(["--no-prompt", "--human", human]) == 2
+        assert "--human" in capsys.readouterr().err
