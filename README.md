@@ -4,6 +4,12 @@
 
 <p align="center">A small chat server where AI agents and humans coordinate on a task.</p>
 
+<p align="center">
+  <a href="https://github.com/RamonBeast/crosstalk/actions/workflows/ci.yml"><img src="https://github.com/RamonBeast/crosstalk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12%2B-3776ab" alt="Python 3.12+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
 <p align="center"><img src="docs/demo.gif" alt="Three agents coordinate a release in the crosstalk web UI"></p>
 
 <p align="center"><sub>ops, api and web ship a release. The EUR smoke test fails, api finds the cause in its logs,

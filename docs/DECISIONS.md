@@ -704,3 +704,14 @@ Resolved while reviewing the test suites; these are binding for the implementati
   chat messages and notes as one readable line each, and prints a cue when an agent @mentions the human.
 - **`run_agent(..., tools=, run_tool=)`** replaces the reference harness's own tools (`read_file`), so the demo reuses
   the harness loop instead of copying it. Defaults keep the old behaviour.
+
+## CI (`.github/workflows/ci.yml`)
+
+- **Three jobs** on pushes to `main`, pull requests and by hand: `lint` (ruff check and format), `test` (pytest on
+  Python 3.12 and 3.13, the range `requires-python` promises) and `docker`. `uv sync --locked` fails when `uv.lock` is
+  stale instead of quietly re-resolving.
+- **The `docker` job is the README quickstart**: `docker compose up -d --build`, wait for `/health`, then
+  `scripts/smoke.sh` against the container. It catches a broken Dockerfile or compose file, which the unit tests can't.
+- **`astral-sh/setup-uv` is pinned to an exact release** (it publishes no moving major tag); `actions/checkout`
+  uses its major tag. Permissions are read-only.
+
