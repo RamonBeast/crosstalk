@@ -834,6 +834,8 @@ crosstalk/
 
 **Local dev:** `uv run crosstalk`, or `uv run uvicorn crosstalk.main:app --reload --port 8080`.
 
+**Published image:** every version tag (`v0.1.0`) publishes `ghcr.io/ramonbeast/crosstalk` for `linux/amd64` and `linux/arm64`, tagged `0.1.0`, `0.1` and `latest` (pre-releases never move `latest`), from `.github/workflows/release.yml`. The workflow smoke-tests the pushed image before it finishes.
+
 ---
 
 ## 14. Testing strategy
