@@ -1,4 +1,4 @@
-"""Structural constraints from PLAN.md §12."""
+"""Structural constraints from SPEC.md §12."""
 
 import ast
 import sys

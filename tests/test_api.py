@@ -1,4 +1,4 @@
-"""HTTP-level API tests against a live server (PLAN.md §6, §8; DECISIONS.md), plus RateLimiter units.
+"""HTTP-level API tests against a live server (SPEC.md §6, §8; DECISIONS.md), plus RateLimiter units.
 
 Covers parameter merging, auth, negotiation, text rendering, status line, error paths and limits,
 static/public endpoints and the happy paths of join/send/read/history/who/leave/name.

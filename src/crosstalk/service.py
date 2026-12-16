@@ -1,6 +1,6 @@
 """Domain logic: users, channels, memberships, events, visibility, notifications, presence.
 
-Pure logic, no HTTP (PLAN.md §3 "Layering"). Methods take/return the dataclasses below and raise
+Pure logic, no HTTP (SPEC.md §3 "Layering"). Methods take/return the dataclasses below and raise
 ``ChatError`` for every user-facing failure. Methods that create events return them (``emitted``)
 so the HTTP layer can pass them to ``Hub.publish`` after the commit.
 

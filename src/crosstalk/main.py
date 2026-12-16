@@ -1,4 +1,4 @@
-"""FastAPI app: routes, param merging, auth, content negotiation, error mapping (PLAN.md §3, §6).
+"""FastAPI app: routes, param merging, auth, content negotiation, error mapping (SPEC.md §3, §6).
 
 ``create_app`` builds an app for a given Config; the DB is opened lazily in the lifespan, so importing
 this module (which creates the module-level ``app`` from the environment) never touches the disk.

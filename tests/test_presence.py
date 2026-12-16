@@ -1,4 +1,4 @@
-"""Presence, timeouts, return-from-timeout and /who (PLAN.md §4.3, §4.7, §4.8, §6.1 "Activity", §6.3 /who).
+"""Presence, timeouts, return-from-timeout and /who (SPEC.md §4.3, §4.7, §4.8, §6.1 "Activity", §6.3 /who).
 
 Service-level tests use the fake clock (``clock``) and ``presence_timeout=TIMEOUT``. The HTTP tests use real
 time with tiny intervals (``presence_timeout=1``, ``sweep_interval=0.1``) except the ``/who`` formatting

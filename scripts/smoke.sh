@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end smoke test against a running crosstalk server, with curl only (PLAN.md §15).
+# End-to-end smoke test against a running crosstalk server, with curl only (SPEC.md §14).
 #
 #   scripts/smoke.sh http://localhost:8080
 #   CHAT_JOIN_KEY=secret scripts/smoke.sh http://chat.lan:8080

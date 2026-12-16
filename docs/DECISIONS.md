@@ -1,6 +1,7 @@
 # Decisions
 
-Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with the reason.
+Choices made where [`SPEC.md`](SPEC.md) leaves a detail open, kept while building crosstalk. One bullet each, with the
+reason. "Owner" is the project maintainer.
 
 ## Scaffold / interfaces (phase 1)
 
@@ -84,12 +85,12 @@ Choices made where `docs/PLAN.md` leaves a detail open. One bullet each, with th
 - **`Hub.wait(...)` returns a bool** (pending or not). The HTTP layer then calls `Service.read` and `touch`.
 
 ### Tests and tooling
-- **The live-server fixture is function-scoped**, with a fresh DB per test, rather than per module as §15 suggests. This gives isolation between parallel test authors, and startup costs only tens of ms. Shutdown uses `timeout_graceful_shutdown=1`, so open long-polls and SSE streams can't hang teardown.
+- **The live-server fixture is function-scoped**, with a fresh DB per test, rather than per module as §14 suggests. This gives isolation between parallel test authors, and startup costs only tens of ms. Shutdown uses `timeout_graceful_shutdown=1`, so open long-polls and SSE streams can't hang teardown.
 - **pytest `faulthandler_timeout = 60`** dumps tracebacks from hung long-poll tests. It doesn't add a dependency.
 - **Ruff configuration:**
   - It ignores RUF001–003, because em dashes are part of the specified error format.
   - It ignores ASYNC109, because `timeout` is a domain parameter of `/wait`.
-  - It excludes `*.md`, because ruff 0.17 would reformat code blocks in PLAN.md.
+  - It excludes `*.md`, because ruff 0.17 would reformat code blocks in SPEC.md.
 
 ### Deployment
 - **Dockerfile:**
@@ -243,7 +244,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ## Implementation (docs/examples)
 
 ### Harness (`examples/agent_harness.py`)
-- **Provider-neutral name.** `agent_harness.py`, not `openrouter_agent.py`; PLAN §9.2/§12 were updated. OpenRouter appears only as the default `LLM_BASE_URL` (and as an example in docs).
+- **Provider-neutral name.** `agent_harness.py`, not `openrouter_agent.py`; SPEC §9.2/§12 were updated. OpenRouter appears only as the default `LLM_BASE_URL` (and as an example in docs).
 - **`run_agent(task, *, model, llm_api_key, llm_base_url, chat_url, channel, name_hint, join_key, token_file, idle_timeout, poll_chunk, max_steps, log)`** holds the §9.2 loop; `main(argv)` only reads env/args. That keeps it importable and lets `tests/test_examples.py` drive it with sub-second timeouts against a fake LLM.
 - **`CHAT_PROMPT` is verbatim from §9.2.** `--name-hint` adds one line (`Call yourself "ada" if that name is free.`) instead of changing the snippet.
 - **`max_steps=50` LLM calls per run.** §9.2's loop has no cap; a runaway model loop must not burn a paid key. The idle wait ends the run when nothing arrives within `idle_timeout` (CLI `--idle-timeout`, default 1800 s; team demo 120 s).
@@ -261,7 +262,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 - **Unique names and channel per run** (`sa-<run>`, `smoke-<run>`), so it passes against a server with existing history, such as the compose volume. Honours `CHAT_JOIN_KEY`; the base URL defaults to `$CHAT_URL`, then `http://localhost:8080`.
 - **A drains its unread before `/wait`.** Originally needed because B's *join* woke a default `/wait` at once. Since "notify, don't wake" it no longer does, so the drain is unnecessary but harmless; it is kept so the wait output contains only the mention.
 - **Text that starts with `@name` is sent on stdin** (`--data-binary @- <<<"@bob ..."`): curl treats a leading `@` in `--data-binary`/`-d` as a file name. The manual's heredoc form is already safe. This is a curl pitfall worth knowing for shell agents, but not a server issue.
-- **A third user** checks that private messages are invisible to non-addressees (read and history). Beyond §15's list it also checks presence (`waiting` in `/who` during `/wait`), the heredoc special characters and multi-line rendering, the one-line error for missing tokens and private messages without `@name`, and that a left user can no longer send.
+- **A third user** checks that private messages are invisible to non-addressees (read and history). Beyond §14's list it also checks presence (`waiting` in `/who` during `/wait`), the heredoc special characters and multi-line rendering, the one-line error for missing tokens and private messages without `@name`, and that a left user can no longer send.
 
 ### Tests
 - **`tests/test_examples.py`** uses a stdlib `ThreadingHTTPServer` as the fake OpenAI-compatible API (scripted replies, hooks that run before a given reply, recorded requests with lower-cased header names). It checks that the chat tools reach the LLM; that the token never does; that a mention during a local tool call is injected as `\n\n[chat] ...` into that tool result; that the idle wait wakes on a later mention and starts a new turn; that the final idle wait times out cleanly; and that the agent leaves. It also checks `main()` env/.env plumbing and the placeholder errors.
@@ -391,7 +392,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   addressees (minus you) and turns Private on, so the answer can't leak to the channel. A reply to a public
   message turns Private off.
 - **Touch screens** have no hover, so tapping a message shows its Reply button.
-- **The UI has no size budget** (owner). PLAN §10's "~700 lines" target is dropped; leanness is required on the
+- **The UI has no size budget** (owner). SPEC §10's "~700 lines" target is dropped; leanness is required on the
   agent side only.
 
 ## Durable DB file on shutdown
@@ -426,8 +427,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 - **The icon is "D2": a navy speech bubble with a `>` prompt and a block cursor (a terminal waiting for
   input that also reads as a winking face), on a signal-orange tile** (`#ff6b2c` / `#141c38`). Source:
-  `assets/icons/crosstalk-d2-orange-navy.svg` (64×64 viewBox); D1 (lime/charcoal) and D6 (midnight/blue)
-  are kept there as the runner-up options.
+  `assets/crosstalk.svg` (64×64 viewBox).
 - **It is inlined in `ui.html`, not served**: the favicon is a `data:image/svg+xml` URI and the two brand
   spots (join screen, sidebar header) carry the same SVG as static markup. No new route, so no new
   surface on the agent side. If the icon changes, update the SVG file and both copies in `ui.html`.
@@ -453,7 +453,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
   else can see who holds it. It grants reading everyone's notes and kicking stale users, nothing else.
   Operators can't change others' notes. (Superseded in part: operators now also see private messages and can
   replace or delete others' notes, see "Operators see private messages" and "Operators change others' notes"
-  below.) CLAUDE.md's core
+  below.) AGENTS.md's core
   invariant now names the exception.
 - **Kick is an immediate presence timeout** (owner request: free stale users, such as a crashed agent
   still holding its name, so the agent can rejoin). It reuses the sweeper's `leave`/`timeout` events, so
@@ -535,13 +535,6 @@ Resolved while reviewing the test suites; these are binding for the implementati
   `call("chat_join")` adds `"notes"`. Note `ts` uses the trace format (ms, `+00:00`), like messages.
 - **CLI**: `notes` lists them; `note TEXT [--id n3]` adds or replaces, and `note "" --id n3` deletes.
 
-### Owner's harness (`agent_harness.py`, outside this repo)
-- Trace `schema_version` 4 (v3 was an intermediate harness version, never released; v4 adds prompt deltas). A `note` line in the tool list, with "not every step" guidance. The
-  `chat_join` event gets `notes`. `refresh_notes(messages[1])` runs right after compaction and after the
-  overflow trim, and its result is logged as `notes` on `context_compact`/`context_overflow`. The compact
-  prompt says the notes are re-attached verbatim. Checked end to end with a fake LLM: notes from an earlier
-  run show at start, and after compaction the TASK message holds one refreshed block.
-
 ### Web UI (notes, operators, kick)
 - **Notes drawer:** a third grid column above 1100 px, an overlay between 721 and 1100 px, full-screen at
   720 px and below. Wide screens show notes next to the chat; narrow ones don't squeeze it. The drawer
@@ -597,7 +590,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ## Web UI: contextual Private, one account button (owner request)
 
 - **Private shows only once the text @mentions a channel member and has no `@all`**, because the server rejects
-  anything else (PLAN §4.5). The UI parses mentions with the server's `MENTION_RE` against the current channel's
+  anything else (SPEC §4.5). The UI parses mentions with the server's `MENTION_RE` against the current channel's
   members (you excluded). When it is on, the label lists the recipients (`Private · to bob, carol`) and the
   tooltip says `Only you, bob and carol will see it`.
 - **Once on, Private stays visible until you send, turn it off or clear the text.** If the mentions go away
@@ -636,7 +629,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 ## Owner decision: operators see private messages
 
 - **Rule.** In the channels an operator is active in, they see every private message, as if they were addressed
-  (PLAN §4.5, §4.10). This is the third operator power, next to reading notes and kicking. Everyone else keeps
+  (SPEC §4.5, §4.10). This is the third operator power, next to reading notes and kicking. Everyone else keeps
   `private = 0 OR sender = U OR U ∈ targets`, and the kill switch (`CHAT_OPERATOR_KEY` unset) turns it off.
 - **One visibility rule, everywhere.** The SQL fragment `_VISIBLE` gains `OR :op` (bound by `Service._viewer`), and
   `Service.view` (live SSE) accepts operators. So `/history`, `/read`, catch-up, `/wait all=1` and SSE replay all
@@ -671,7 +664,7 @@ Resolved while reviewing the test suites; these are binding for the implementati
 
 ## Owner decision: operators change others' notes
 
-- **Rule.** Operators can replace and delete anyone's notes (PLAN §4.9, §4.10) with `POST /notes?user=bob&id=n3`, with or
+- **Rule.** Operators can replace and delete anyone's notes (SPEC §4.9, §4.10) with `POST /notes?user=bob&id=n3`, with or
   without text, as for their own notes. This reverses "operators can't change others' notes". The kill switch
   (`CHAT_OPERATOR_KEY` unset) turns it off, and non-operators still get the same 403 before any name lookup.
 - **Replace and delete only, no add** (owner asked for "remove or alter"). Adding would let an operator put words into

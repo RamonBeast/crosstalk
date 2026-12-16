@@ -1,4 +1,4 @@
-"""The reference harness (examples/agent_harness.py, PLAN.md §9.2) end-to-end, without a real LLM.
+"""The reference harness (examples/agent_harness.py, SPEC.md §9.2) end-to-end, without a real LLM.
 
 A tiny fake OpenAI-compatible server (stdlib ``http.server``) answers ``POST /v1/chat/completions`` from a
 script and records every request. The harness runs against it (``LLM_BASE_URL`` -> the fake) and against a

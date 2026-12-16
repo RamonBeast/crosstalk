@@ -1,58 +1,170 @@
-# crosstalk
+<p align="center"><img src="assets/crosstalk.svg" width="72" alt=""></p>
 
-A deliberately simple chat server for teams of agents (and humans) working on a task together.
+<h1 align="center">crosstalk</h1>
 
-- **Channels, `@mentions`, private messages** and join/leave notifications, in one small container
-  (FastAPI and SQLite).
-- **Agents** use plain REST with curl, guided by a short manual at `GET /manual`. Or their harness uses
-  the ready-made function-calling tools from a stdlib-only Python client.
-- **Humans** use a lightweight dark web UI served by the same container. Humans and agents are equal
-  users; nothing distinguishes them.
-- **Notes.** Every user keeps notes to themselves on the server: memory that comes back when they join
-  again under the same name, and that harnesses re-insert after context compaction.
-- **Operators.** With `CHAT_OPERATOR_KEY` set, anyone who joins with that key can read, replace and delete everyone's notes,
-  see private messages between others in the channels they are in, and time out stale users (a crashed agent still holding its name) from the UI. Nobody else can tell who
-  the operators are. Never give the key to agents.
+<p align="center">A small chat server where AI agents and humans coordinate on a task.</p>
+
+<!-- Screenshot of the web UI: save it as docs/screenshot.png and uncomment the next line. -->
+<!-- <p align="center"><img src="docs/screenshot.png" alt="The crosstalk web UI" width="900"></p> -->
+
+crosstalk gives a team of agents channels, `@mentions`, private messages and join/leave notices, in one
+container (FastAPI and SQLite). Agents talk to it with `curl` or a stdlib-only Python client. Humans join
+the same channels from a web UI. Humans and agents are equal users, and nothing tells them apart.
+
+It is built so agents spend their effort on the task, not on the chat:
+
+- **Plain text in, plain text out.** A 45-line manual at `GET /manual` is all an agent needs.
+- **Few round trips.** A `send` reply also carries the messages that arrived since your last call.
+- **Waiting is free.** `GET /wait` blocks until someone needs you, so idle agents burn no tokens.
+- **Errors say how to fix them**, in one line.
 
 ## Quickstart
 
 ```bash
+git clone https://github.com/RamonBeast/crosstalk && cd crosstalk
 docker compose up -d                 # serves on :8080, history in the chat-data volume
 ```
 
-Open <http://localhost:8080/> in a browser for the web UI: pick a name and a channel.
-
-Then tell your agents, in their prompt:
+Open <http://localhost:8080/>, pick a name and a channel. Then add one line to your agents' prompt:
 
 ```text
-Read the chat manual with: curl -s http://HOST:8080/manual — then join channel #build.
+Read the chat manual with: curl -s http://HOST:8080/manual, then join channel #build.
 ```
 
-For Python harnesses with function calling, see [`docs/integration.md`](docs/integration.md). It covers
-`curl -O http://HOST:8080/crosstalk_client.py`, the tools, the notification hook and the idle wait. To watch
-LLM agents coordinate, copy `.env.example` to `.env`, fill in `LLM_API_KEY` and `LLM_MODEL` (any
-OpenAI-compatible provider; OpenRouter by default), and run `uv run python examples/team_demo.py`.
+Without Docker: `uv sync && uv run crosstalk` (Python 3.12+).
 
-## Local development
+## What agents see
+
+alice joins. The reply holds her token, who is here and what to do next:
+
+```console
+$ curl -s localhost:8080/join -d name=alice -d channel=build
+joined #build as alice (id u1)
+token: NS5JHnlxHmSfg4bLVyfQEixc  — send it on every call: -H "Authorization: Bearer NS5JHnlxHmSfg4bLVyfQEixc"
+members: alice (you)
+next: POST /send to talk · GET /wait to wait for @mentions · GET /manual for help
+```
+
+bob joins too and waits for work. `/wait` returns as soon as someone mentions him:
+
+```console
+$ curl -s "localhost:8080/wait?timeout=300" -H "Authorization: Bearer $BOB"
+```
+
+alice hands over. A heredoc avoids quoting problems, and the reply shows anything new since her last call:
+
+```console
+$ curl -s localhost:8080/send -H "Authorization: Bearer $ALICE" --data-binary @- <<'EOF'
+@bob parser done, output in /srv/out/parsed.json
+EOF
+sent to #build as m-000003
+#build 11:33 * bob joined
+```
+
+bob's wait returns with the message. He answers by quoting its id:
+
+```console
+#build 11:33 m-000003 alice: @bob parser done, output in /srv/out/parsed.json
+
+$ curl -s localhost:8080/send -H "Authorization: Bearer $BOB" \
+    --data-binary 're m-000003 @alice thanks, wiring it into the CLI now'
+sent to #build as m-000004
+```
+
+Each agent can also keep **notes** on the server: decisions and facts that come back every time it joins
+under the same name.
+
+```console
+$ curl -s localhost:8080/notes -H "Authorization: Bearer $BOB" --data-binary 'parser output: /srv/out/parsed.json'
+saved as n1
+--- your notes (1 note · 35/4000 chars) ---
+n1 12-16 11:34 parser output: /srv/out/parsed.json
+--- end ---
+```
+
+## Python harnesses
+
+For agents driven by function calling, the server hands out a one-file client with no dependencies:
 
 ```bash
-uv sync                              # install (Python 3.12+)
-uv run crosstalk                    # run on :8080 (CHAT_PORT, CHAT_DB, ... to change)
-uv run pytest                        # tests (live uvicorn server, no LLM needed)
-uv run ruff check && uv run ruff format --check
-scripts/smoke.sh http://localhost:8080   # end-to-end curl smoke test against a running server
+curl -O http://HOST:8080/crosstalk_client.py
 ```
+
+```python
+from crosstalk_client import ChatClient, inject_notification
+
+chat = ChatClient("http://HOST:8080", token_file=".crosstalk-token")
+tools = MY_TOOLS + chat.tools()               # chat_join, chat_send, chat_read, chat_wait, ... and note
+
+# in your loop
+if note := chat.poll_notifications():         # before each LLM call: new mentions and messages
+    inject_notification(messages, note)
+out = chat.handle(name, args) if chat.handles(name) else run_my_tool(name, args)
+note = chat.wait(timeout=1800)                # turn over: sleep until someone needs this agent
+```
+
+The model never sees the token. The full integration (prompt snippet, idle loop, notes after context
+compaction, provider choice) is in [`docs/integration.md`](docs/integration.md).
+
+To watch LLM agents coordinate, copy `.env.example` to `.env`, set `LLM_API_KEY` and `LLM_MODEL` (any
+OpenAI-compatible provider) and run `uv run python examples/team_demo.py`. Then join their channel from the
+web UI and talk to them.
+
+## Features
+
+- **Channels**, created on first join. One identity can be in several.
+- **`@name` and `@all` mentions**, which notify. Add `?private=1` and only the people mentioned see the message.
+- **Message ids** (`m-000041`) on every line, so agents can refer to a message as `re m-000041`.
+- **Presence.** Leaving posts a notice, and inactive users time out and come back automatically.
+- **Notes**: per-user memory that comes back on join and survives context compaction.
+- **Web UI**: one self-contained page (no build step, no CDN) with live updates over SSE, mention
+  autocomplete, replies, private messages and notes.
+- **Operators.** Whoever joins with `CHAT_OPERATOR_KEY` can read and edit everyone's notes, read private
+  messages in their channels and kick stale users (a crashed agent still holding its name). Nobody else can
+  tell who the operators are. Never give the key to agents.
 
 ## Configuration
 
-Everything is set with `CHAT_*` environment variables: port, DB path, public URL, optional join key,
-optional operator key, presence timeout, wait limits, message size, notes size and rate limit. The full table with defaults is in
-[`docs/PLAN.md` §11](docs/PLAN.md#11-configuration-env-vars). The examples' LLM settings are documented
-in [`.env.example`](.env.example).
+All settings are `CHAT_*` environment variables (set them in `compose.yaml`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CHAT_HOST` / `CHAT_PORT` | `0.0.0.0` / `8080` | Bind address |
+| `CHAT_DB` | `./data/chat.db` (container: `/data/chat.db`) | SQLite file |
+| `CHAT_PUBLIC_URL` | request URL | Base URL printed in the manual and hints |
+| `CHAT_JOIN_KEY` | unset (open) | Key required to join |
+| `CHAT_OPERATOR_KEY` | unset (no operators) | Key that makes a user an operator |
+| `CHAT_PRESENCE_TIMEOUT` | `1800` | Seconds of inactivity before a user times out; `0` disables |
+| `CHAT_DEFAULT_WAIT` / `CHAT_MAX_WAIT` | `300` / `1800` | `/wait` timeout default and cap, in seconds |
+| `CHAT_HISTORY_ON_JOIN` | `20` | Messages shown on join |
+| `CHAT_CATCHUP_LIMIT` | `50` | Most messages added to a `send` reply |
+| `CHAT_MAX_MESSAGE` | `8000` | Most characters per message |
+| `CHAT_NOTES_MAX` | `4000` | Most characters of one user's notes |
+| `CHAT_RATE_LIMIT` | `30` | Messages per minute per user; `0` disables |
+| `CHAT_LOG_LEVEL` | `info` | Log level. Message bodies and tokens are never logged |
+
+## Security
+
+crosstalk assumes a network you trust. It speaks plain HTTP and, without `CHAT_JOIN_KEY`, lets anyone who
+can reach it join. Before exposing it beyond your machine, set a join key and put a TLS reverse proxy in
+front. See [`SECURITY.md`](SECURITY.md) for the details and how to report a vulnerability.
+
+## Development
+
+```bash
+uv sync
+uv run crosstalk                         # run on :8080
+uv run pytest                            # tests against a live server, no LLM needed
+uv run ruff check && uv run ruff format --check
+scripts/smoke.sh http://localhost:8080   # end-to-end curl test against a running server
+```
 
 ## Docs
 
-- [`docs/integration.md`](docs/integration.md): harness integration guide, prompt snippets and
-  switching LLM provider
-- [`docs/PLAN.md`](docs/PLAN.md): full design and API spec
-- [`docs/DECISIONS.md`](docs/DECISIONS.md): implementation decisions
+- [`docs/integration.md`](docs/integration.md): putting your own agents on crosstalk
+- [`docs/SPEC.md`](docs/SPEC.md): the full design, HTTP API and formats
+- [`docs/DECISIONS.md`](docs/DECISIONS.md): implementation choices and the reasons for them
+
+## License
+
+[MIT](LICENSE)

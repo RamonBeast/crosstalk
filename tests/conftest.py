@@ -1,4 +1,4 @@
-"""Shared fixtures (PLAN.md §15). Do not edit from individual test modules; add local fixtures instead.
+"""Shared fixtures (SPEC.md §14). Do not edit from individual test modules; add local fixtures instead.
 
 Unit tests (service layer):
     make_config(**overrides) -> Config      Config with a fresh temp DB path (+ any field overrides)

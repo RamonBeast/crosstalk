@@ -841,7 +841,7 @@ async function copyCode(btn, code) {
 }
 // A referenced message, if this page has it loaded and you are still in its channel.
 function refTarget(id) { const ev = S.msgs.get(id); return ev && S.chans[ev.channel] ? ev : null; }
-// Operators also get private messages between other people (PLAN §4.10); nobody else is sent them.
+// Operators also get private messages between other people (SPEC §4.10); nobody else is sent them.
 function isOverheard(ev) { return ev.kind === "msg" && !!ev.private && ev.user.id !== S.id && !isForMe(ev); }
 function privLabel(ev) {
   if (ev.user.id === S.id || isOverheard(ev)) return ev.mentions && ev.mentions.length ? "Private · to " + ev.mentions.join(", ") : "Private";
@@ -996,7 +996,7 @@ function keepFocus(box, build) {
 }
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 // Operators only: a note count badge and an action menu (Notes, Kick) on every member but yourself.
-// Nothing here is shown to non-operators, so the UI doesn't reveal the feature (PLAN §10).
+// Nothing here is shown to non-operators, so the UI doesn't reveal the feature (SPEC §10).
 function renderMembers() {
   const c = S.chans[S.cur], ul = $("members");
   $("memCount").textContent = c ? String(c.members.length) : "";
@@ -1305,7 +1305,7 @@ function setNotes(d) {
   if (d.user.id === S.id) renderNotesBtn();
   if (S.drawer && S.drawer.id === d.user.id) { S.drawer.err = ""; renderNotes(); }
 }
-// Operator status comes only from your own /who and is shown only to you (PLAN §4.10).
+// Operator status comes only from your own /who and is shown only to you (SPEC §4.10).
 function setOperator(on) {
   if (on === S.operator) return;
   S.operator = on;
@@ -1519,7 +1519,7 @@ async function kickMember(m, st, btn) {
 }
 
 // ---------- composer ----------
-// Private needs an @name of a channel member and no @all (PLAN §4.5), so the toggle shows only once the text
+// Private needs an @name of a channel member and no @all (SPEC §4.5), so the toggle shows only once the text
 // has one. Once on, it stays visible until you send, turn it off or clear the text. If the mentions go away
 // meanwhile, Send is blocked with a note: the message is never quietly sent to the whole channel instead.
 const MENTION_RE = /(?<![A-Za-z0-9_@.])@([A-Za-z0-9][A-Za-z0-9_-]{0,23})/g;

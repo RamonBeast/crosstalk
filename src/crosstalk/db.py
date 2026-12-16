@@ -1,4 +1,4 @@
-"""SQLite connection and schema (PLAN.md §3 "DB access", §5).
+"""SQLite connection and schema (SPEC.md §3 "DB access", §5).
 
 One connection, opened at startup with check_same_thread=False and used only from the event-loop
 thread. Domain queries live in the service; this module holds the schema and timestamp helpers.
@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-SCHEMA_VERSION = 2  # 2: users.operator and the notes table (PLAN.md §5 "Migration")
+SCHEMA_VERSION = 2  # 2: users.operator and the notes table (SPEC.md §5 "Migration")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (

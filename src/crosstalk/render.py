@@ -1,4 +1,4 @@
-"""Text and JSON rendering of domain objects (PLAN.md §6.4, §6.5, §6.1 "Status line").
+"""Text and JSON rendering of domain objects (SPEC.md §6.4, §6.5, §6.1 "Status line").
 
 Text functions return the full response body WITHOUT a trailing newline (the HTTP layer adds one,
 except for an empty /inbox body). Text functions that print event lines take ``now`` so they can pick

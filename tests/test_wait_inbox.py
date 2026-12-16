@@ -1,4 +1,4 @@
-"""Notification pending-check, /inbox and /wait (PLAN.md §4.3, §4.6, §6.3, §7; docs/DECISIONS.md).
+"""Notification pending-check, /inbox and /wait (SPEC.md §4.3, §4.6, §6.3, §7; docs/DECISIONS.md).
 
 Part 1 drives ``Service.pending`` / ``Service.inbox`` directly (fake clock, temp DB).
 Part 2 drives the live server over HTTP: ``/wait`` (long-poll) and ``/inbox``.
@@ -416,7 +416,7 @@ def test_inbox_returns_at_most_inbox_limit_and_the_rest_next_time(service):
 
 HTTP_TIMEOUT = 5.0  # client-side cap for ordinary calls
 FAST = 1.0  # a "returns immediately" call must finish well under this many seconds
-WAKE_LATENCY = 1.0  # PLAN §14 phase 4: wakes "within under 1 s"
+WAKE_LATENCY = 1.0  # a wake must arrive in under 1 s
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -958,7 +958,7 @@ def test_wait_survives_client_disconnect(server, join):
 
 
 def test_wait_disconnect_removes_waiting_presence(server, join):
-    # PLAN §6.3 /wait step 4: "Handle client disconnects gracefully: cancel the wait, register nothing."
+    # SPEC §6.3 /wait step 4: "Handle client disconnects gracefully: cancel the wait, register nothing."
     toks = _team_http(server, join, ["alice", "bob"])
     with pytest.raises(httpx.ReadTimeout):
         httpx.get(f"{server}/wait", headers=_bearer(toks["alice"]), params={"timeout": 30}, timeout=0.3)

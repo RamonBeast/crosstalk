@@ -1,4 +1,4 @@
-"""Unit tests for the service layer (PLAN.md §4, §5, §6.3; docs/DECISIONS.md).
+"""Unit tests for the service layer (SPEC.md §4, §5, §6.3; docs/DECISIONS.md).
 
 Written test-first: they define the behaviour the implementation must satisfy. Pending / inbox / touch /
 sweep / presence statuses are covered in test_wait_inbox.py and test_presence.py.

@@ -1,4 +1,4 @@
-"""GET /health (PLAN.md §6.2) against a live server."""
+"""GET /health (SPEC.md §6.2) against a live server."""
 
 import httpx
 

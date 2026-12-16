@@ -1,4 +1,4 @@
-"""Server configuration loaded from environment variables (PLAN.md §11)."""
+"""Server configuration loaded from environment variables (SPEC.md §11)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Config:
-    """All server settings. Field defaults match PLAN.md §11.
+    """All server settings. Field defaults match SPEC.md §11.
 
     Durations are floats (seconds) so tests can use sub-second values.
     The fields under "constructor only" are test and tuning knobs; they are not read from the environment.

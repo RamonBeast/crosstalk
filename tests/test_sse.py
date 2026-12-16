@@ -1,4 +1,4 @@
-"""GET /events (SSE) and its service/hub/render building blocks (PLAN.md §6.3, §6.5, §4.5-§4.7, §7).
+"""GET /events (SSE) and its service/hub/render building blocks (SPEC.md §6.3, §6.5, §4.5-§4.7, §7).
 
 Live tests talk to a real uvicorn server through ``SSEReader``: a background thread that streams
 ``GET /events`` with httpx, parses frames (``id:``/``event:``/``data:`` lines, blank-line terminated,

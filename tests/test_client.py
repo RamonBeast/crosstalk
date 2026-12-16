@@ -1,4 +1,4 @@
-"""Tests for the stdlib client module (PLAN.md §9, §9.1, §9.2, §12; DECISIONS.md "Client module").
+"""Tests for the stdlib client module (SPEC.md §9, §9.1, §9.2, §12; DECISIONS.md "Client module").
 
 Two or more ``ChatClient``s talk to a live server (see conftest). Long waits are kept to a few seconds and
 every blocking call is run under an explicit deadline, so a broken implementation fails instead of hanging.

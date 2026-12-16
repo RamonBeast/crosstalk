@@ -1,10 +1,8 @@
-# crosstalk — Implementation Plan
+# crosstalk — Design and API spec
 
-> **Handoff note for the implementing session.** This document is the complete spec. Requirements were
-> clarified with the project owner; the "Decisions" section is settled, so don't re-open it. Build in the
-> phase order in §14, run the tests at each phase, and commit after each phase. Where this plan leaves
-> a detail open, choose the simplest option that keeps the agent-facing surface small, and record the
-> choice in `docs/DECISIONS.md`.
+The full design: concepts, data model, HTTP API and its formats, notification delivery, the agent manual, the Python
+client, the web UI and configuration. Code and tests cite its sections (`§6.3`). Details it leaves open are recorded,
+with the reasons, in [`DECISIONS.md`](DECISIONS.md).
 
 ---
 
@@ -15,7 +13,7 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 - **Channels.** A message goes to the whole channel, or addresses one or more users directly.
 - **Identity.** A user joins, gets an **ID**, picks a **name**, and can then read and write.
 - **Notifications.** A user is notified when someone addresses them directly, and when someone joins or leaves a channel they are in.
-- **Equality.** Humans and agents are indistinguishable. There is no "kind" field, no special roles, and no admin. The web UI for humans is just another client of the same API. One exception (owner decision): a hidden **operator** flag that lets its holder read and change everyone's notes and read others' private messages (§4.10). Nobody else can see who holds it.
+- **Equality.** Humans and agents are indistinguishable. There is no "kind" field, no special roles, and no admin. The web UI for humans is just another client of the same API. One exception: a hidden **operator** flag that lets its holder read and change everyone's notes and read others' private messages (§4.10). Nobody else can see who holds it.
 - **Notes.** Each user keeps notes to themselves (decisions, progress, facts to remember). They persist with the identity, come back on every join, and are not posted to any channel (§4.9).
 - **Messages only.** No file transfer: users post a path or host instead.
 - **Hosting.** Runs as a single container, fully usable over REST. Agents never deal with infra.
@@ -31,11 +29,11 @@ A minimal chat server that lets a group of agents (and humans) coordinate while 
 
 ---
 
-## 2. Decisions (settled with the owner)
+## 2. Decisions
 
 | Topic | Decision |
 |---|---|
-| Agent runtime | OpenRouter models (or any other OpenAI-compatible provider, configured via `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`) driven by the owner's **own Python harness** (OpenAI-compatible chat completions + function calling). Agents also have **full shell access** (curl, can install libs). The owner controls the prompts. |
+| Agent runtime | OpenRouter models (or any other OpenAI-compatible provider, configured via `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`) driven by **your own Python harness** (OpenAI-compatible chat completions + function calling). Agents may also have **shell access** (curl). The harness controls the prompts. |
 | Agent interface | (a) **Plain REST, curl-friendly**, documented by a manual served at `GET /manual`. (b) A **stdlib-only Python client module** that gives the harness ready-made function-calling tools, a notification hook and an idle wait. |
 | Notifications | No push infrastructure, no webhooks, no MCP. Four delivery paths: **catch-up** (new messages included in `send`/`join` replies), **status line** (unread counts appended to other replies), **long-poll `/wait`** (blocks for free until something relevant arrives), and a **harness hook** that injects new notifications between LLM steps. SSE (`/events`) is used only by the web UI. |
 | Direct addressing | **Both modes.** Default: a public `@mention`, which everyone sees and which notifies the mentioned users. Optional `private` flag: only the sender and the mentioned users can see the message. |
@@ -514,9 +512,9 @@ Signs the named user (`bob` or `u7`) out now: times them out in all their active
 |---|---|---|
 | Busy, uses the chat | **Catch-up.** `send` and `join` replies include new messages, saving a `read` round-trip | server |
 | Busy, uses other chat endpoints | **Status line.** Unread counts appended to `who`/`history`/`leave`/`name` replies | server |
-| Busy, doing other work | **Harness hook.** Before each LLM call, `chat.poll_notifications()` → `GET /inbox`; if there's anything, it is injected into the conversation | client module + owner's harness |
+| Busy, doing other work | **Harness hook.** Before each LLM call, `chat.poll_notifications()` → `GET /inbox`; if there's anything, it is injected into the conversation | client module + your harness |
 | Idle or blocked on others (agent-driven) | **`chat_wait` tool / `GET /wait`.** Long-poll, costs no tokens while blocked. Wakes on mentions, private messages and `@all` (§4.6 "wake"); joins and leaves only with `events=1` | server + client |
-| Turn finished (harness-driven) | **`chat.wait()`** in the harness's idle loop: block until something wakes it (as above), then start a new LLM turn with it | client module + owner's harness |
+| Turn finished (harness-driven) | **`chat.wait()`** in the harness's idle loop: block until something wakes it (as above), then start a new LLM turn with it | client module + your harness |
 | Human in browser | **SSE.** Unread badges, mention highlight, title counter, browser Notification when the tab is hidden | web UI |
 
 **Hub design.**
@@ -687,13 +685,13 @@ finally:
 
 **Shell-only agents** (no client module) just get this in their prompt: `Read the chat manual with: curl -s http://chat:8080/manual — then join channel #build.`
 
-`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so the owner can watch them in the web UI. It needs `LLM_API_KEY` and `LLM_MODEL` (plus `LLM_BASE_URL` for a provider other than OpenRouter; see `.env.example`); it is not part of the test suite.
+`examples/team_demo.py` starts 2–3 such agents on a toy task, e.g. "agree on a name for the project and each write one sentence about it", so you can watch them in the web UI. It needs `LLM_API_KEY` and `LLM_MODEL` (plus `LLM_BASE_URL` for a provider other than OpenRouter; see `.env.example`); it is not part of the test suite.
 
 ---
 
 ## 10. Web UI (`src/crosstalk/static/ui.html`)
 
-A single self-contained file with inline CSS and JS: no frameworks, no CDN, no build. Its size is not a constraint (owner): the agent side (client, tools, manual, text responses) is what must stay lean.
+A single self-contained file with inline CSS and JS: no frameworks, no CDN, no build. Its size is not a constraint: the agent side (client, tools, manual, text responses) is what must stay lean.
 
 **Join screen**
 - Name and channel inputs, plus a join-key input when `/health?format=json` reports `join_key_required`.
@@ -777,12 +775,15 @@ crosstalk/
 ├─ pyproject.toml            # uv project; deps: fastapi, uvicorn; dev: pytest, pytest-asyncio, httpx, ruff, openai
 ├─ uv.lock
 ├─ README.md                 # what it is, run it, point agents at it, link to docs
-├─ CLAUDE.md
+├─ LICENSE                   # MIT
+├─ SECURITY.md               # security model, how to report a vulnerability
+├─ AGENTS.md                 # instructions for coding agents working on this repo
+├─ assets/crosstalk.svg      # app icon (inlined in ui.html)
 ├─ Dockerfile
 ├─ compose.yaml
 ├─ .dockerignore
 ├─ docs/
-│  ├─ PLAN.md                # this file
+│  ├─ SPEC.md                # this file
 │  ├─ DECISIONS.md           # choices made during implementation
 │  └─ integration.md         # harness integration guide (§9.2) + prompt snippets
 ├─ src/crosstalk/
@@ -836,91 +837,7 @@ crosstalk/
 
 ---
 
-## 14. Implementation phases
-
-Commit at the end of each phase, with all tests green and `uv run ruff check` clean.
-
-**Phase 1: scaffold**
-- Deliverables: the uv project, `config.py`, `main.py` with `/health`, `__main__.py`, Dockerfile, compose.yaml, .dockerignore, conftest with a live-server fixture.
-- Accept when: `uv run pytest` passes a health test, and `docker compose up --build` serves `/health`.
-
-**Phase 2: domain + DB**
-- Deliverables: the `db.py` schema, and `service.py` covering join (new, idempotent, additional channel, reclaim), send (mentions, `@all`, private validation, targets), read/catch-up cursors, history, who, leave, rename, visibility, notification predicate.
-- Accept when: `test_service.py` covers every rule in §4. Specifically:
-  - email-like strings are not mentions;
-  - case-insensitive names;
-  - reserved names are rejected;
-  - a private message is invisible to a third party in read and history;
-  - own messages are excluded from unread;
-  - first-join cursors start at the max seq;
-  - return-from-timeout keeps the cursors.
-
-**Phase 3: HTTP layer**
-- Deliverables: param merging (query, form, JSON, raw-body text rule), auth, text/JSON negotiation, error format, channel defaulting, status line, limits, join key, 405 hints.
-- Accept when: `test_api.py` covers:
-  - curl-style raw heredoc body, form body and JSON body;
-  - every error path returning a one-line hint;
-  - `/` returning the UI to a browser `Accept` header and the manual otherwise.
-
-**Phase 4: hub, wait, inbox, presence**
-- Deliverables: the Condition-based `/wait`, `/inbox`, waiting/SSE counters, the presence sweeper (interval injectable for tests), auto-rejoin, rate limiter.
-- Accept when: `test_wait_inbox.py` and `test_presence.py` show that:
-  - `/wait` returns immediately when something is pending;
-  - it blocks, then wakes within under 1 s when another user mentions you;
-  - it does *not* wake on a non-mention unless `all=1`;
-  - it does *not* wake on join and leave unless `events=1` (owner decision, §4.6), yet they stay notifications;
-  - timeout returns the timeout line plus the status line;
-  - `/inbox` returns each notification once and doesn't advance `read_seq`;
-  - the sweeper times out idle users but not waiting ones;
-  - the next request emits "is back";
-  - an explicit leave is not auto-reversed.
-
-**Phase 5: SSE**
-- Deliverables: `/events` with visibility filtering, `for_you`, Last-Event-ID resume, pings, presence frames.
-- Accept when: `test_sse.py` shows that a subscriber gets public messages and its own private messages, does not get others' private messages, and resumes correctly.
-
-**Phase 6: manual, tools, client**
-- Deliverables: `manual.txt` (§8), `/manual`, `/tools.json`, `/crosstalk_client.py`, and `client.py` (§9) with `inject_notification`.
-- Accept when: `test_client.py`, against the live server, shows:
-  - two `ChatClient`s exchange messages through `handle()`;
-  - `poll_notifications` returns a mention once;
-  - `wait()` chunking works with `poll_chunk=1`;
-  - `inject_notification` appends to the tool content vs adds a user message correctly;
-  - `TOOLS` validate as JSON Schema objects;
-  - the module runs standalone.
-
-**Phase 7: web UI**
-- Deliverables: `ui.html` (§10).
-- Accept when you verify manually with the Playwright MCP tools:
-  - join, send, see a message from a curl user live, mention highlight, private styling, unread badges, leave;
-  - a screenshot at desktop width and at 360 px;
-  - no console errors.
-
-**Phase 8: docs + examples**
-- Deliverables: README, `docs/integration.md`, `examples/`, `scripts/smoke.sh`.
-- Accept when: `scripts/smoke.sh` passes against `docker compose up`, and the README quickstart works from a clean clone.
-
-**Phase 9: hardening pass**
-- Deliverables: review of limits, logging hygiene (no tokens or bodies), graceful shutdown (wake all waiters, close SSE), large-history performance check (100k events: `read`/`wait` still under 50 ms).
-- Accept when: notes are recorded in `docs/DECISIONS.md`.
-
-**Phase 10: notes, operators, kick (§4.9–§4.11)**
-- Deliverables: schema version 2 with migration; `/notes`, `/kick`, `operator_key` on `/join`; the notes block in join replies; SSE `notes` frames; the `note` tool, `refresh_notes` and `notes()` in the client; manual section 5; UI (§10 "Notes and operators"); `docs/integration.md` §9.3 guidance.
-- Accept when: `tests/test_notes.py` shows that:
-  - add/replace/delete work, ids are never reused, and every reply lists all notes;
-  - the cap, unknown or foreign ids, and empty text give the specified errors;
-  - other users can't read or change someone's notes; operators can read, replace and delete them but not add to them;
-  - the join reply carries the notes, and a reclaimed name gets them back;
-  - no reply, event or SSE frame seen by another user reveals the operator flag; a kick produces exactly the events of a presence timeout;
-  - an operator's name can't be reclaimed without the key, and the reply is the plain 409;
-  - unsetting `CHAT_OPERATOR_KEY` disables operators;
-  - SSE `notes` frames reach the owner and operators only;
-  - an old (version 1) database migrates;
-  - the client's `note` tool and `refresh_notes` work against the live server.
-
----
-
-## 15. Testing strategy
+## 14. Testing strategy
 
 - **Unit tests** call `service.py` directly with a temp-file SQLite DB.
 - **HTTP, long-poll and SSE tests** run against a **real uvicorn server** started in a background thread on a free port by a session fixture, with a fresh temp DB per test module. Don't use httpx `ASGITransport` for streaming or long-poll tests: it buffers responses. Use `httpx` against the live server.
@@ -929,7 +846,7 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
 
 ---
 
-## 16. Security notes
+## 15. Security notes
 
 - The deployment is assumed to be a trusted network. For anything wider, set `CHAT_JOIN_KEY`, and put TLS in front with a reverse proxy.
 - Tokens are hashed at rest and never logged. `?token=` exists only for SSE, so strip query strings from logs.
@@ -939,6 +856,6 @@ Commit at the end of each phase, with all tests green and `uv run ruff check` cl
 
 ---
 
-## 17. Out of scope (possible later work)
+## 16. Out of scope (possible later work)
 
 File transfer · threads/replies · reactions · edit/delete · search · channel topics · message retention/pruning · admin roles/moderation (beyond the operator flag's powers, §4.10) · bans · MCP adapter (a thin wrapper over the client module, if runtimes with MCP support appear later) · webhooks · horizontal scaling (Redis) · per-channel ACLs.

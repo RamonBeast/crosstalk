@@ -1,7 +1,7 @@
 """crosstalk client: function-calling tools, a notification hook and an idle wait for LLM harnesses.
 
 Stdlib only, no package imports: this file is also served at ``GET /crosstalk_client.py`` so it can be dropped
-into any harness with ``curl -O <server>/crosstalk_client.py`` (PLAN.md §9).
+into any harness with ``curl -O <server>/crosstalk_client.py`` (SPEC.md §9).
 
     from crosstalk_client import ChatClient, inject_notification
     chat = ChatClient("http://localhost:8080")
@@ -12,7 +12,7 @@ into any harness with ``curl -O <server>/crosstalk_client.py`` (PLAN.md §9).
     out = chat.handle(name, arguments) if chat.handles(name) else run_my_tool(...)
     ...
     note = chat.wait(timeout=1800)          # when the turn is finished
-    chat.refresh_notes(messages[1])         # after compacting or trimming the context (PLAN.md §9.3)
+    chat.refresh_notes(messages[1])         # after compacting or trimming the context (SPEC.md §9.3)
     chat.leave_all()                        # on shutdown
 
 Run ``python crosstalk_client.py --help`` for a tiny CLI.
@@ -34,7 +34,7 @@ import urllib.request
 from datetime import datetime
 from typing import NamedTuple
 
-# --- tool schemas (PLAN.md §9.1): the single source of truth, also served at GET /tools.json ---------
+# --- tool schemas (SPEC.md §9.1): the single source of truth, also served at GET /tools.json ---------
 
 TOOLS: list[dict] = [
     {
@@ -194,7 +194,7 @@ CHAT_WAIT_DEFAULT = 600  # chat_wait timeout_seconds default (§9.1)
 CHAT_WAIT_MAX = 3600  # chat_wait timeout_seconds cap (§9.1)
 
 NOTES_BLOCK_RE = re.compile(r"^--- your notes \(.*?^--- end ---$", re.M | re.S)
-"""The server's notes block in a message (PLAN.md §6.3 /notes). Note lines start with their id or two
+"""The server's notes block in a message (SPEC.md §6.3 /notes). Note lines start with their id or two
 spaces, so the first ``--- end ---`` at column 0 after the header always closes it."""
 
 NOT_JOINED = "error: not joined yet — call chat_join with a channel and a short name for yourself first"
@@ -274,7 +274,7 @@ def _json_dict(body: str) -> dict | None:
 
 
 def _ts_ms(ts: object) -> str:
-    """Server event time (ISO-8601, ``...Z``) as the trace schema wants it: millisecond precision with
+    """Server event time (ISO-8601, ``...Z``) for a harness trace: millisecond precision with
     ``+00:00``. Unparseable values pass through unchanged."""
     try:
         return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).isoformat(timespec="milliseconds")
@@ -283,7 +283,7 @@ def _ts_ms(ts: object) -> str:
 
 
 def _structured_message(event: object) -> dict | None:
-    """§6.5 event object -> the trace schema's structured chat message (``msg_id``, ``ts``, ``from``,
+    """§6.5 event object -> a structured chat message for a trace (``msg_id``, ``ts``, ``from``,
     ``channel``, ``text``); None for system events such as joins and leaves."""
     if not isinstance(event, dict) or event.get("kind") != "msg" or not event.get("msg_id"):
         return None
@@ -373,8 +373,8 @@ class ChatClient:
         return text
 
     def call(self, tool_name: str, arguments: str | dict) -> tuple[str, dict]:
-        """Like :meth:`handle`, but also returns the structured data a harness records in its trace
-        (schema v1): ``{"msg_id": ...}`` for chat_send, ``{"messages": [...]}`` for chat_read and
+        """Like :meth:`handle`, but also returns the structured data a harness records in its trace:
+        ``{"msg_id": ...}`` for chat_send, ``{"messages": [...]}`` for chat_read and
         chat_wait, ``{"messages": [...], "notes": [...]}`` for chat_join, and
         ``{"action", "note_id", "notes"}`` for note; ``{}`` for the rest and for errors. Never raises."""
         try:
@@ -451,8 +451,8 @@ class ChatClient:
         return note
 
     def poll_notifications_structured(self) -> tuple[str | None, list[dict]]:
-        """``GET /inbox`` as ``(formatted note, structured messages)`` for the trace (schema v1;
-        system events such as joins stay in the note but not in the messages). ``(None, [])`` if not
+        """``GET /inbox`` as ``(formatted note, structured messages)`` for a trace
+        (system events such as joins stay in the note but not in the messages). ``(None, [])`` if not
         joined, on error, or when there is nothing new."""
         if not self.token:
             return None, []
@@ -481,7 +481,7 @@ class ChatClient:
     def wait_structured(
         self, timeout: float = 1800, all: bool = False, events: bool = False
     ) -> tuple[str | None, list[dict]]:
-        """Like :meth:`wait`, but also returns the structured messages (trace schema v1)."""
+        """Like :meth:`wait`, but also returns the structured messages for a trace."""
         if not self.token:
             return None, []
         text, _timeout_text, _error, messages = self._wait(timeout, all, events)
@@ -560,7 +560,7 @@ class ChatClient:
             self._request("POST", "/leave", query={"channel": "*"})
 
     def refresh_notes(self, message: dict) -> list[dict] | None:
-        """Put the current notes into ``message["content"]`` (PLAN.md §9.3): replace the
+        """Put the current notes into ``message["content"]`` (SPEC.md §9.3): replace the
         ``--- your notes ... ---`` block, append one (after a blank line) when there is none, or remove
         it when there are no notes any more. Call it after compacting or trimming the context, on the
         message that survives (usually the TASK message); not on every step, which would defeat prompt

@@ -1,4 +1,4 @@
-"""Reference harness: one LLM agent that works on a task and coordinates over crosstalk (PLAN.md §9.2).
+"""Reference harness: one LLM agent that works on a task and coordinates over crosstalk (SPEC.md §9.2).
 
 Works with any OpenAI-compatible chat-completions API. The provider and model come from env vars (or a
 ``.env`` file next to where you run it, see ``.env.example``):

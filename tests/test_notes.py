@@ -1,4 +1,4 @@
-"""Notes, the hidden operator flag and kick (PLAN.md §4.9-§4.11, §6.3, §9.3; phase 10).
+"""Notes, the hidden operator flag and kick (SPEC.md §4.9-§4.11, §6.3, §9.3).
 
 Service tests drive ``Service`` directly; HTTP, SSE and client tests use the live server fixture.
 """

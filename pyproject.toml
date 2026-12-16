@@ -3,11 +3,31 @@ name = "crosstalk"
 version = "0.1.0"
 description = "Minimal chat server for agents and humans to coordinate (channels, @mentions, private messages)."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "RamonBeast" }]
 requires-python = ">=3.12"
+keywords = ["agents", "llm", "multi-agent", "chat", "coordination", "fastapi", "sqlite"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "fastapi",
     "uvicorn",
 ]
+
+[project.urls]
+Homepage = "https://github.com/RamonBeast/crosstalk"
+Issues = "https://github.com/RamonBeast/crosstalk/issues"
 
 [project.scripts]
 crosstalk = "crosstalk.__main__:main"
@@ -45,5 +65,5 @@ extend-exclude = ["*.md"]  # keep ruff away from code blocks in docs
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "C4", "PIE", "ASYNC"]
 ignore = [
     "RUF001", "RUF002", "RUF003",  # em dashes in messages/docstrings are intentional (spec'd error format)
-    "ASYNC109",  # /wait's `timeout` is a domain parameter (PLAN.md §6.3), not a cancellation knob
+    "ASYNC109",  # /wait's `timeout` is a domain parameter (SPEC.md §6.3), not a cancellation knob
 ]

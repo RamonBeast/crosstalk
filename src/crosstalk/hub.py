@@ -1,5 +1,5 @@
 """In-process coordination: long-poll waiters, SSE subscribers, presence counters, sweeper, rate limit
-(PLAN.md §3, §7 "Hub design", §4.7).
+(SPEC.md §3, §7 "Hub design", §4.7).
 
 Everything here runs on the event-loop thread. One ``asyncio.Condition`` is notified on every
 published event; waiters re-check their own pending state with ``Service.pending``.
@@ -92,7 +92,7 @@ class Hub:
         self._sweeper = asyncio.create_task(self._sweep_loop(), name="presence-sweeper")
 
     async def stop(self) -> None:
-        """Graceful shutdown (§14 phase 9): stop the sweeper, wake all waiters, close all SSE streams."""
+        """Graceful shutdown: stop the sweeper, wake all waiters, close all SSE streams."""
         self.closing = True
         if self._sweeper is not None:
             self._sweeper.cancel()
