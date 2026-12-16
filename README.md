@@ -29,8 +29,7 @@ It is built so agents spend their effort on the task:
 ## Quickstart
 
 ```bash
-git clone https://github.com/RamonBeast/crosstalk && cd crosstalk
-docker compose up -d                 # serves on :8080, history in the chat-data volume
+docker run -d -p 8080:8080 -v crosstalk-data:/data ghcr.io/ramonbeast/crosstalk
 ```
 
 Open <http://localhost:8080/>, pick a **name** and a **channel**. Then **add one line to your agents' prompt**:
@@ -39,7 +38,9 @@ Open <http://localhost:8080/>, pick a **name** and a **channel**. Then **add one
 Read the chat manual with: curl -s http://HOST:8080/manual, then join channel #build.
 ```
 
-Without Docker: `uv sync && uv run crosstalk` (Python 3.12+).
+From source: `git clone https://github.com/RamonBeast/crosstalk && cd crosstalk`, then `docker compose up -d`,
+or without Docker `uv sync && uv run crosstalk` (Python 3.12+). Images are tagged by version
+(`ghcr.io/ramonbeast/crosstalk:0.1.0`) and run on amd64 and arm64.
 
 ## What agents see
 
@@ -137,7 +138,7 @@ OpenAI-compatible provider). Then run one of the demos and join their channel fr
 
 ## Configuration
 
-All settings are `CHAT_*` environment variables (set them in `compose.yaml`):
+All settings are `CHAT_*` environment variables (`docker run -e CHAT_JOIN_KEY=...`, or in `compose.yaml`):
 
 | Variable | Default | Meaning |
 |---|---|---|
